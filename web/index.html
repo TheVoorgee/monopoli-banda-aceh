@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monopoli Banda Aceh — Multiplayer</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 40 40" width="32" height="32">
+            <rect x="2" y="2" width="36" height="36" rx="8" fill="#134634" stroke="#d4a64a" stroke-width="2"/>
+            <path d="M20 7 L30 17 L30 33 L10 33 L10 17 Z" fill="none" stroke="#f5d487" stroke-width="2"/>
+            <path d="M20 12 L26 18 L26 30 L14 30 L14 18 Z" fill="#c89b3c" opacity="0.28"/>
+            <circle cx="20" cy="22" r="3" fill="#f5d487"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">MONOPOLI BANDA ACEH</div>
+          <div class="brand-sub">Edisi Kuta Raja &amp; Pulau Weh (Sabang)</div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="roomBadge" class="room-badge hidden">
+          <span>Room:</span>
+          <strong id="headerRoomCode">-----</strong>
+          <button id="btnCopyInviteHeader" class="btn-chip" title="Salin link undangan">Salin Link</button>
+        </div>
+        <button id="btnSoundToggle" class="btn-icon" title="Aktifkan/Matikan suara">🔊</button>
+        <button id="btnRules" class="btn-chip">Aturan</button>
+        <button id="btnLeaveRoom" class="btn-chip danger hidden">Keluar</button>
+      </div>
+    </header>
+
+    <!-- Toast Container -->
+    <div id="toastArea" class="toast-area"></div>
+
+    <!-- Landing / Entry Screen -->
+    <main id="landingView" class="landing-view">
+      <section class="landing-card">
+        <div class="ornament-line">✦ ❖ ✦</div>
+        <h1 class="landing-heading">Monopoli Banda Aceh</h1>
+        <p class="landing-desc">
+          Jelajahi 22 kawasan ikonik Banda Aceh, kelola pelabuhan &amp; utilitas, bangun rumah hingga hotel,
+          dan siapkan ongkos kapal saat mendarat di <strong>Sudut Kanan Atas: Sabang (Pulau Weh)</strong>!
+        </p>
+
+        <div id="reconnectBanner" class="reconnect-banner hidden">
+          <div>
+            <strong>Sesi sebelumnya ditemukan</strong>
+            <div id="reconnectInfo" class="small-muted"></div>
+          </div>
+          <button id="btnReconnect" class="btn btn-gold">Lanjutkan Sesi</button>
+        </div>
+
+        <div class="form-group">
+          <label for="inputPlayerName">Nama Pemain</label>
+          <input id="inputPlayerName" type="text" maxlength="20" placeholder="Contoh: Teuku Rafi" autocomplete="off" />
+        </div>
+
+        <div class="landing-grid">
+          <div class="landing-box">
+            <h3>Buat Room Baru</h3>
+            <p class="small-muted">Jadi host, undang teman lewat kode room / Wi-Fi LAN, atau tambah Bot AI.</p>
+            <button id="btnCreateRoom" class="btn btn-primary btn-full">Buat Room Baru</button>
+          </div>
+          <div class="landing-box">
+            <h3>Gabung Room</h3>
+            <p class="small-muted">Masukkan kode room 5 huruf dari temanmu.</p>
+            <div class="join-row">
+              <input id="inputRoomCode" type="text" maxlength="5" placeholder="KODE" class="code-input" autocomplete="off" />
+              <button id="btnJoinRoom" class="btn btn-gold">Gabung</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="lanHintBox" class="lan-hint"></div>
+      </section>
+    </main>
+
+    <!-- Lobby View -->
+    <main id="lobbyView" class="lobby-view hidden">
+      <section class="lobby-card">
+        <div class="lobby-top">
+          <div>
+            <div class="small-caps">RUANG TUNGGU MULTIPLAYER</div>
+            <h2 class="lobby-title">Kode Room: <span id="lobbyRoomCode" class="code-pill">-----</span></h2>
+          </div>
+          <div class="lobby-share">
+            <input id="inviteUrlInput" type="text" readonly class="invite-url" />
+            <button id="btnCopyInviteLobby" class="btn btn-gold">Salin Link</button>
+          </div>
+        </div>
+
+        <div class="lobby-players-wrap">
+          <div class="section-head">
+            <h3>Daftar Pemain (<span id="lobbyPlayerCount">0</span>/6)</h3>
+            <div id="hostBotControls" class="btn-row hidden">
+              <button id="btnAddBot" class="btn btn-secondary">+ Tambah Bot AI</button>
+            </div>
+          </div>
+          <div id="lobbyPlayersList" class="lobby-players-list"></div>
+        </div>
+
+        <div class="lobby-footer">
+          <div class="sabang-callout">
+            <span class="sabang-callout-icon">⛵</span>
+            <div>
+              <strong>Aturan Khusus Sudut Kanan Atas — SABANG (Pulau Weh):</strong>
+              Setiap mendarat di Sabang wajib membayar <strong>Tiket Kapal Rp 1.000.000 ke Bank</strong>,
+              terlepas dari siapa yang memiliki daerah atau pelabuhan mana pun.
+            </div>
+          </div>
+          <div class="lobby-actions">
+            <span id="lobbyWaitText" class="small-muted">Menunggu host memulai permainan...</span>
+            <button id="btnStartGame" class="btn btn-primary btn-lg hidden">Mulai Permainan</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Main Game View -->
+    <main id="gameView" class="game-view hidden">
+      <div class="board-column">
+        <div id="boardContainer" class="board-grid">
+          <!-- 40 tiles rendered by app.js + center hub -->
+          <div class="board-center">
+            <div class="center-header">
+              <div class="center-emblem">✦ KUTA RAJA ✦</div>
+              <div class="center-title">MONOPOLI</div>
+              <div class="center-subtitle">BANDA ACEH</div>
+            </div>
+
+            <div class="center-decks">
+              <div class="deck-card deck-chest">
+                <div class="deck-icon">🏛️</div>
+                <div class="deck-name">DANA UMUM</div>
+              </div>
+              <div class="dice-stage">
+                <div class="dice-pair" id="dicePair">
+                  <div class="die" id="die1">1</div>
+                  <div class="die" id="die2">1</div>
+                </div>
+                <div id="diceNote" class="dice-note">Giliran #1</div>
+              </div>
+              <div class="deck-card deck-chance">
+                <div class="deck-icon">✨</div>
+                <div class="deck-name">KESEMPATAN</div>
+              </div>
+            </div>
+
+            <!-- Dynamic Action Panel inside board center -->
+            <div id="centerActionBox" class="center-action-box">
+              <div id="turnBanner" class="turn-banner">Menunggu...</div>
+              <div id="phaseDetails" class="phase-details"></div>
+              <div id="actionButtons" class="action-buttons"></div>
+            </div>
+
+            <div class="center-bank-stats">
+              <span>🏠 Sisa Rumah: <strong id="housesLeft">32</strong></span>
+              <span>🏨 Sisa Hotel: <strong id="hotelsLeft">12</strong></span>
+              <span>⛵ Tiket Sabang: <strong>Rp 1 Jt → Bank</strong></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Sidebar -->
+      <aside class="sidebar">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Pemain</h3>
+            <button id="btnOpenTrade" class="btn-chip gold">🤝 Trade</button>
+          </div>
+          <div id="playersList" class="players-list"></div>
+        </div>
+
+        <div id="pendingTradesPanel" class="panel hidden">
+          <div class="panel-head">
+            <h3>Penawaran Trade</h3>
+          </div>
+          <div id="pendingTradesList" class="trades-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-tabs">
+            <button class="tab-btn active" data-tab="props">Properti Saya</button>
+            <button class="tab-btn" data-tab="log">Riwayat</button>
+            <button class="tab-btn" data-tab="chat">Obrolan <span id="chatDot" class="dot hidden"></span></button>
+          </div>
+
+          <div id="tab-props" class="tab-body">
+            <div id="myPropertiesList" class="my-props-list"></div>
+          </div>
+
+          <div id="tab-log" class="tab-body hidden">
+            <div id="gameLogList" class="log-list"></div>
+          </div>
+
+          <div id="tab-chat" class="tab-body hidden">
+            <div id="chatMessages" class="chat-list"></div>
+            <form id="chatForm" class="chat-form">
+              <input id="chatInput" type="text" maxlength="180" placeholder="Kirim pesan ke room..." autocomplete="off" />
+              <button type="submit" class="btn btn-gold btn-sm">Kirim</button>
+            </form>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Property / Tile Detail Modal -->
+    <div id="tileModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="tileModal"></div>
+      <div class="modal-card deed-modal">
+        <button class="modal-close" data-close="tileModal" aria-label="Tutup">✕</button>
+        <div id="tileModalBody"></div>
+      </div>
+    </div>
+
+    <!-- Trade Modal -->
+    <div id="tradeModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="tradeModal"></div>
+      <div class="modal-card trade-modal-card">
+        <button class="modal-close" data-close="tradeModal" aria-label="Tutup">✕</button>
+        <h3>🤝 Penawaran Trade Antar Pemain</h3>
+        <div class="form-group">
+          <label for="tradeTargetSelect">Tukar dengan:</label>
+          <select id="tradeTargetSelect"></select>
+        </div>
+        <div class="trade-columns">
+          <div class="trade-col">
+            <h4>Yang Kamu Berikan</h4>
+            <label class="small-muted">Uang Tunai (Rp)</label>
+            <input id="tradeOfferCash" type="number" min="0" step="100000" value="0" />
+            <label class="small-muted">Kartu Bebas Penjara</label>
+            <input id="tradeOfferJail" type="number" min="0" max="2" value="0" />
+            <label class="small-muted">Properti Milikmu</label>
+            <div id="tradeOfferTiles" class="trade-tile-picker"></div>
+          </div>
+          <div class="trade-col">
+            <h4>Yang Kamu Minta</h4>
+            <label class="small-muted">Uang Tunai (Rp)</label>
+            <input id="tradeRequestCash" type="number" min="0" step="100000" value="0" />
+            <label class="small-muted">Kartu Bebas Penjara</label>
+            <input id="tradeRequestJail" type="number" min="0" max="2" value="0" />
+            <label class="small-muted">Properti Milik Lawan</label>
+            <div id="tradeRequestTiles" class="trade-tile-picker"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close="tradeModal">Batal</button>
+          <button id="btnSubmitTrade" class="btn btn-primary">Kirim Penawaran</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Popup Event Modal (Kartu / Sabang Ferry) -->
+    <div id="eventModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="eventModal"></div>
+      <div id="eventModalCard" class="modal-card event-modal-card">
+        <button class="modal-close" data-close="eventModal" aria-label="Tutup">✕</button>
+        <div id="eventModalBody"></div>
+        <div class="modal-footer">
+          <button class="btn btn-gold" data-close="eventModal">Tutup</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rulesModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="rulesModal"></div>
+      <div class="modal-card rules-modal-card">
+        <button class="modal-close" data-close="rulesModal" aria-label="Tutup">✕</button>
+        <h3>📜 Aturan Monopoli Banda Aceh</h3>
+        <ul class="rules-list">
+          <li><strong>Modal Awal:</strong> Setiap pemain mulai dari <em>Tugu Nol (MULAI)</em> dengan kas <strong>Rp 15.000.000</strong>. Melewati MULAI mendapat <strong>Rp 2.000.000</strong>.</li>
+          <li><strong>Sudut Kanan Atas — SABANG (Pulau Weh):</strong> Setiap kali mendarat di petak <strong>SABANG</strong> (dari dadu maupun kartu), pemain <strong>WAJIB membayar Tiket Kapal Rp 1.000.000 ke Bank</strong>, terlepas siapa pemilik daerah atau pelabuhan mana pun.</li>
+          <li><strong>Beli &amp; Lelang:</strong> Jika mendarat di kawasan tak bertuan, kamu bisa membelinya atau melelangnya kepada semua pemain aktif.</li>
+          <li><strong>Rumah &amp; Hotel:</strong> Jika memiliki seluruh kawasan dalam 1 warna (monopoli), sewa dasar naik 2× dan kamu dapat membangun rumah secara merata hingga menjadi Hotel.</li>
+          <li><strong>Gadai &amp; Trade:</strong> Kamu dapat menggadaikan properti (terima 50% harga, tebus +10% bunga) serta bertukar properti/uang dengan pemain lain kapan saja.</li>
+          <li><strong>Penjara:</strong> Keluar dengan dadu kembar, membayar tebusan Rp 500.000, atau memakai Kartu Bebas Penjara. Dadu kembar 3× berturut-turut otomatis masuk Penjara.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
