@@ -288,10 +288,12 @@
     const { rotX, rotZ, zoom, panX, panY } = state.cam;
     if (state.camera3D) {
       slab.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${zoom}) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`;
-      const depth = Math.max(2, Math.round(rotX * 0.35));
-      slab.style.boxShadow = `${-Math.round(depth * 0.4)}px ${depth}px 0 #6e511b, ${-Math.round(depth * 0.7)}px ${depth + 6}px 0 #3f2e0f, 0 ${depth + 24}px 62px rgba(0,0,0,0.78)`;
+      slab.style.setProperty("--pawn-counter-x", `${-Math.round(rotX * 0.7)}deg`);
+      const depth = Math.max(4, Math.round(rotX * 0.42));
+      slab.style.boxShadow = `${-Math.round(depth * 0.45)}px ${depth}px 0 #7b5b1e, ${-Math.round(depth * 0.8)}px ${depth + 7}px 0 #45310f, 0 ${depth + 26}px 68px rgba(0,0,0,0.82)`;
     } else {
       slab.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${zoom}) rotateX(0deg) rotateZ(0deg)`;
+      slab.style.setProperty("--pawn-counter-x", "0deg");
       slab.style.boxShadow = `0 20px 55px rgba(0, 0, 0, 0.68)`;
     }
   }
@@ -299,8 +301,8 @@
   function resetCamera(forPlaying = false) {
     if (state.camera3D) {
       state.cam = forPlaying
-        ? { rotX: 16, rotZ: -3, zoom: 0.98, panX: 0, panY: 0 }
-        : { rotX: 28, rotZ: -7, zoom: 0.94, panX: 0, panY: 0 };
+        ? { rotX: 25, rotZ: -5, zoom: 0.98, panX: 0, panY: 0 }
+        : { rotX: 30, rotZ: -8, zoom: 0.94, panX: 0, panY: 0 };
     } else {
       state.cam = { rotX: 0, rotZ: 0, zoom: 0.98, panX: 0, panY: 0 };
     }
@@ -388,37 +390,69 @@
     );
   }
 
-  // ---------- Dice & Step-by-Step Piece Animations ----------
-  function renderDieFace(el, val) {
-    const pattern = DICE_PIPS[val] || DICE_PIPS[5];
-    el.innerHTML = pattern
-      .map((on) => `<span class="pip${on ? "" : " empty"}"></span>`)
-      .join("");
+  // ---------- Real 6-Faced 3D Dice Cubes & Step-by-Step Piece Animations ----------
+  const DIE_FACE_ROTATIONS = {
+    1: [0, 0],
+    2: [-90, 0],
+    3: [0, -90],
+    4: [0, 90],
+    5: [90, 0],
+    6: [0, 180],
+  };
+
+  function init3DDiceCubes() {
+    ["die1", "die2"].forEach((id) => {
+      const cube = $(id);
+      if (!cube || cube.dataset.built === "1") return;
+      cube.dataset.built = "1";
+      cube.innerHTML = [1, 2, 3, 4, 5, 6]
+        .map((faceVal) => {
+          const pips = (DICE_PIPS[faceVal] || DICE_PIPS[1])
+            .map((on) => `<span class="pip${on ? "" : " empty"}"></span>`)
+            .join("");
+          return `<div class="die-face f-${faceVal}">${pips}</div>`;
+        })
+        .join("");
+    });
+  }
+
+  let diceSpinCount = 0;
+
+  function setDieCubeFace(el, val, spinExtra = false, yawOffset = 0) {
+    if (!el) return;
+    const [rx, ry] = DIE_FACE_ROTATIONS[val] || [0, 0];
+    const turns = spinExtra ? 360 * (2 + (diceSpinCount % 2)) : 0;
+    const rz = yawOffset;
+    el.style.transform = `rotateX(${rx + turns}deg) rotateY(${ry + turns}deg) rotateZ(${rz}deg)`;
   }
 
   function runDiceShakeAnimation(finalD1, finalD2) {
+    init3DDiceCubes();
     const d1 = $("die1");
     const d2 = $("die2");
     if (!d1 || !d2) return;
     state.diceAnimating = true;
-    d1.classList.add("shaking");
-    d2.classList.add("shaking");
+    diceSpinCount += 1;
+
+    const h1 = d1.parentElement;
+    const h2 = d2.parentElement;
+    h1?.classList.add("rolling");
+    h2?.classList.add("rolling");
     playDiceRattle();
 
-    let ticks = 0;
-    const timer = setInterval(() => {
-      ticks += 1;
-      renderDieFace(d1, 1 + Math.floor(Math.random() * 6));
-      renderDieFace(d2, 1 + Math.floor(Math.random() * 6));
-      if (ticks >= 7) {
-        clearInterval(timer);
-        d1.classList.remove("shaking");
-        d2.classList.remove("shaking");
-        renderDieFace(d1, finalD1);
-        renderDieFace(d2, finalD2);
+    // First lift & tumble high in 3D Z-space, then settle cleanly on exact faces
+    d1.style.transform = `translateZ(34px) rotateX(${240 + diceSpinCount * 90}deg) rotateY(${300 + diceSpinCount * 110}deg) rotateZ(-22deg)`;
+    d2.style.transform = `translateZ(40px) rotateX(${-210 - diceSpinCount * 85}deg) rotateY(${260 + diceSpinCount * 95}deg) rotateZ(28deg)`;
+
+    setTimeout(() => {
+      h1?.classList.remove("rolling");
+      h2?.classList.remove("rolling");
+      setDieCubeFace(d1, finalD1, true, -12);
+      setDieCubeFace(d2, finalD2, true, 16);
+      setTimeout(() => {
         state.diceAnimating = false;
-      }
-    }, 80);
+      }, 420);
+    }, 240);
   }
 
   let moveAnimTimer = null;
@@ -781,10 +815,11 @@
     const container = $("boardContainer");
     container.querySelectorAll(".tile").forEach((el) => el.remove());
 
+    init3DDiceCubes();
     if (!state.diceAnimating) {
       if (g?.last_dice) {
-        renderDieFace($("die1"), g.last_dice[0]);
-        renderDieFace($("die2"), g.last_dice[1]);
+        setDieCubeFace($("die1"), g.last_dice[0], false, -12);
+        setDieCubeFace($("die2"), g.last_dice[1], false, 16);
         const sum = g.last_dice[0] + g.last_dice[1];
         const roller =
           g.last_dice_player !== null && g.last_dice_player !== undefined
@@ -792,8 +827,8 @@
             : "";
         $("centerStatusPill").textContent = `🎲 ${roller ? roller + ": " : ""}${g.last_dice[0]} + ${g.last_dice[1]} = ${sum}${g.last_dice[0] === g.last_dice[1] ? " (Kembar!)" : ""}`;
       } else {
-        renderDieFace($("die1"), 5);
-        renderDieFace($("die2"), 4);
+        setDieCubeFace($("die1"), 5, false, -12);
+        setDieCubeFace($("die2"), 4, false, 16);
         $("centerStatusPill").textContent = "⛵ Sabang (Kanan Atas) 1.000k • 🎁 Bonus (Kiri Atas)";
       }
     }
@@ -930,11 +965,15 @@
           standing.forEach((p) => {
             const pawn = document.createElement("div");
             pawn.className =
-              "pawn" +
+              "pawn-3d" +
               (p.id === g.current_turn ? " current-turn-pawn" : "") +
               (state.hoppingPlayer === p.id ? " hopping" : "");
-            pawn.style.background = p.color;
-            pawn.innerHTML = chessSvg(p.token_id, 15);
+            pawn.style.setProperty("--pawn-color", p.color);
+            pawn.innerHTML = `
+              <div class="pawn-shadow"></div>
+              <div class="pawn-base">
+                <div class="pawn-figure">${chessSvg(p.token_id, 15)}</div>
+              </div>`;
             pawns.appendChild(pawn);
           });
           el.appendChild(pawns);
