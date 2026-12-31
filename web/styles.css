@@ -742,6 +742,8 @@ html, body {
 }
 
 .hud-player-card {
+  position: relative;
+  overflow: visible;
   background: rgba(13, 24, 30, 0.9);
   border: 1.5px solid rgba(255, 255, 255, 0.09);
   border-radius: 14px;
@@ -1603,6 +1605,94 @@ html, body {
 @keyframes parkirSlideIn {
   from { opacity: 0; transform: translateY(-14px) scale(0.95); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Floating +Rp / -Rp Cash Delta Notifications */
+.cash-delta-area {
+  position: fixed;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 880;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.cash-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 900;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
+  animation: cashPillRise 2.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  white-space: nowrap;
+}
+
+.cash-delta-pill.plus {
+  background: linear-gradient(135deg, rgba(16, 78, 48, 0.95), rgba(10, 44, 29, 0.95));
+  border: 1.5px solid #4ade80;
+  color: #bbf7d0;
+}
+
+.cash-delta-pill.minus {
+  background: linear-gradient(135deg, rgba(96, 20, 26, 0.95), rgba(48, 12, 16, 0.95));
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+}
+
+.cash-delta-pill .delta-amt {
+  font-size: 0.95rem;
+  letter-spacing: 0.2px;
+}
+
+.cash-delta-pill.plus .delta-amt { color: #4ade80; }
+.cash-delta-pill.minus .delta-amt { color: #fca5a5; }
+
+@keyframes cashPillRise {
+  0% { opacity: 0; transform: translateY(14px) scale(0.92); }
+  12% { opacity: 1; transform: translateY(0) scale(1.03); }
+  78% { opacity: 1; transform: translateY(-6px) scale(1); }
+  100% { opacity: 0; transform: translateY(-22px) scale(0.96); }
+}
+
+.card-cash-float {
+  position: absolute;
+  right: 12px;
+  top: 6px;
+  z-index: 25;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  animation: cardDeltaFloat 2.4s ease-out forwards;
+}
+
+.card-cash-float.plus {
+  background: #14532d;
+  border: 1px solid #4ade80;
+  color: #86efac;
+}
+
+.card-cash-float.minus {
+  background: #7f1d1d;
+  border: 1px solid #f87171;
+  color: #fecaca;
+}
+
+@keyframes cardDeltaFloat {
+  0% { opacity: 0; transform: translateY(8px) scale(0.9); }
+  15% { opacity: 1; transform: translateY(-4px) scale(1.06); }
+  80% { opacity: 1; transform: translateY(-18px) scale(1); }
+  100% { opacity: 0; transform: translateY(-30px) scale(0.94); }
 }
 
 .modal {

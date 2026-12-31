@@ -106,7 +106,7 @@ impl Default for CardConfig {
             jalan_rusak_fallback: 250_000,
             mati_lampu_rounds: 1,
             jalan_rusak_rounds: 2,
-            tukang_parkir_chance_pct: 12,
+            tukang_parkir_chance_pct: 4,
             tukang_parkir_fee: 50_000,
         }
     }

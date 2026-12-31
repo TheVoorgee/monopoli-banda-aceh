@@ -109,6 +109,8 @@
     lastMoveSeq: 0,
     lastChatCount: 0,
     displayedPos: {},
+    prevCash: {},
+    pendingCashFloats: [],
     hoppingPlayer: null,
     diceAnimating: false,
     tradeTargetId: null,
@@ -116,36 +118,96 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // ---------- Synthesized Sound Effects ----------
-  let audioCtx = null;
-  function playTone(freqs, duration = 0.12, type = "triangle", volume = 0.06) {
+  // ---------- Online SFX Audio Assets (Royalty-Free Mixkit & Google Actions CDN) ----------
+  const SFX_URLS = {
+    dice: "https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg",
+    step: "https://actions.google.com/sounds/v1/cartoon/pop.ogg",
+    card: "https://assets.mixkit.co/active_storage/sfx/2002/2002-preview.mp3",
+    gain: "https://assets.mixkit.co/active_storage/sfx/1999/1999-preview.mp3",
+    spend: "https://assets.mixkit.co/active_storage/sfx/1993/1993-preview.mp3",
+    loss: "https://assets.mixkit.co/active_storage/sfx/2042/2042-preview.mp3",
+    bonus: "https://assets.mixkit.co/active_storage/sfx/600/600-preview.mp3",
+    sabang: "https://actions.google.com/sounds/v1/transportation/ship_bell.ogg",
+    whistle: "https://assets.mixkit.co/active_storage/sfx/615/615-preview.mp3",
+    win: "https://assets.mixkit.co/active_storage/sfx/462/462-preview.mp3",
+  };
+
+  const SFX_VOLUMES = {
+    dice: 0.45,
+    step: 0.28,
+    card: 0.55,
+    gain: 0.45,
+    spend: 0.42,
+    loss: 0.42,
+    bonus: 0.5,
+    sabang: 0.5,
+    whistle: 0.48,
+    win: 0.55,
+  };
+
+  const sfxTemplates = {};
+  Object.entries(SFX_URLS).forEach(([key, url]) => {
+    const audio = new Audio(url);
+    audio.preload = "auto";
+    sfxTemplates[key] = audio;
+  });
+
+  function playSfx(name) {
     if (!state.soundOn) return;
+    const url = SFX_URLS[name];
+    if (!url) return;
     try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const now = audioCtx.currentTime;
-      freqs.forEach((f, idx) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(f, now + idx * 0.06);
-        gain.gain.setValueAtTime(volume, now + idx * 0.06);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + duration);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now + idx * 0.06);
-        osc.stop(now + idx * 0.06 + duration);
-      });
+      const base = sfxTemplates[name];
+      const clip = base ? base.cloneNode() : new Audio(url);
+      clip.volume = SFX_VOLUMES[name] ?? 0.45;
+      const p = clip.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
     } catch (_) {}
   }
 
-  const playDiceRattle = () => playTone([280, 420, 340, 510], 0.055, "square", 0.035);
-  const playStepTap = () => playTone([520], 0.045, "sine", 0.04);
-  const playSabangHorn = () => playTone([220, 277.18, 329.63], 0.35, "sawtooth", 0.05);
-  const playBonusChime = () => playTone([523.25, 659.25, 783.99, 1046.5], 0.16, "triangle", 0.06);
-  const playCoinSound = () => playTone([660, 880], 0.11, "triangle", 0.055);
-  const playCardFlip = () => playTone([390, 580], 0.09, "sine", 0.045);
-  // Suara pluit tukang parkir: PRIIIT!
-  const playWhistleSound = () => playTone([2400, 2650, 2480, 2720], 0.075, "sine", 0.05);
+  const playDiceRattle = () => playSfx("dice");
+  const playStepTap = () => playSfx("step");
+  const playSabangHorn = () => playSfx("sabang");
+  const playBonusChime = () => playSfx("bonus");
+  const playCoinSound = () => playSfx("spend");
+  const playGainSound = () => playSfx("gain");
+  const playLossSound = () => playSfx("loss");
+  const playCardFlip = () => playSfx("card");
+  const playWhistleSound = () => playSfx("whistle");
+  const playWinSound = () => playSfx("win");
+
+  // ---------- Floating +Rp / -Rp Cash Delta Notifications ----------
+  function showCashDeltaPill(playerName, delta, isMe) {
+    const area = $("cashDeltaArea");
+    if (!area || !delta) return;
+    const positive = delta > 0;
+    const pill = document.createElement("div");
+    pill.className = `cash-delta-pill ${positive ? "plus" : "minus"}`;
+    const sign = positive ? "+" : "-";
+    const icon = positive ? "💰" : "💸";
+    const who = isMe ? "Kas Kamu" : esc(playerName);
+    pill.innerHTML = `
+      <span>${icon}</span>
+      <span>${who}</span>
+      <span class="delta-amt">${sign}${formatRp(Math.abs(delta))}</span>`;
+    area.appendChild(pill);
+    setTimeout(() => pill.remove(), 3000);
+  }
+
+  function flushCardCashFloats() {
+    if (!state.pendingCashFloats.length) return;
+    const batch = state.pendingCashFloats.splice(0);
+    batch.forEach(({ playerId, delta }) => {
+      const card = document.querySelector(`[data-player-card-id="${playerId}"]`);
+      if (!card) return;
+      const positive = delta > 0;
+      const badge = document.createElement("div");
+      badge.className = `card-cash-float ${positive ? "plus" : "minus"}`;
+      badge.textContent = `${positive ? "+" : "-"}${formatRp(Math.abs(delta))}`;
+      card.appendChild(badge);
+      setTimeout(() => badge.remove(), 2500);
+    });
+  }
 
   // ---------- Format Helpers ----------
   function formatRp(n) {
@@ -345,7 +407,6 @@
       ticks += 1;
       renderDieFace(d1, 1 + Math.floor(Math.random() * 6));
       renderDieFace(d2, 1 + Math.floor(Math.random() * 6));
-      if (ticks % 2 === 0) playDiceRattle();
       if (ticks >= 7) {
         clearInterval(timer);
         d1.classList.remove("shaking");
@@ -513,6 +574,7 @@
     }
     if (msg.type === "state") {
       const wasPlaying = Boolean(state.game && state.game.phase.phase !== "lobby");
+      const wasFinished = Boolean(state.game && state.game.phase.phase === "finished");
       const prevPopupSeq = state.lastPopupSeq;
       const prevParkingSeq = state.lastParkingSeq;
       const prevDiceSeq = state.lastDiceSeq;
@@ -526,6 +588,26 @@
       if (!wasPlaying && isNowPlaying) {
         resetCamera(true);
       }
+      if (!wasFinished && state.game.phase.phase === "finished") {
+        playWinSound();
+      }
+
+      // Track cash deltas (+Rp / -Rp) for floating notifications & coin SFX
+      let anyGain = false;
+      let anySpend = false;
+      state.game.players.forEach((p) => {
+        const oldCash = state.prevCash[p.id];
+        if (isNowPlaying && oldCash !== undefined && p.cash !== oldCash) {
+          const delta = p.cash - oldCash;
+          state.pendingCashFloats.push({ playerId: p.id, delta });
+          showCashDeltaPill(p.name, delta, p.id === state.playerId);
+          if (delta > 0) anyGain = true;
+          else anySpend = true;
+        }
+        state.prevCash[p.id] = p.cash;
+      });
+      if (anyGain) playGainSound();
+      else if (anySpend) playCoinSound();
 
       // Sync displayedPos for players not currently animating
       state.game.players.forEach((p) => {
@@ -937,7 +1019,7 @@
             : "";
 
         return `
-          <div class="${cls.join(" ")}">
+          <div class="${cls.join(" ")}" data-player-card-id="${p.id}">
             <div class="hud-p-top">
               <div class="chess-avatar" style="background:${p.color}">${chessSvg(p.token_id, 20)}</div>
               <div style="flex:1;min-width:0">
@@ -1023,6 +1105,7 @@
     // Bottom-Center Action Dock & Card Choice Modal
     renderActionDock();
     renderCardChoiceModal();
+    flushCardCashFloats();
   }
 
   function renderCardChoiceModal() {
@@ -1667,6 +1750,9 @@
     } else if (popup.event === "card") {
       playCardFlip();
       const isPemutihan = popup.deck === "pemutihan";
+      if (!isPemutihan) {
+        setTimeout(() => playLossSound(), 220);
+      }
       card.classList.add(isPemutihan ? "pemutihan-event" : "penghitaman-event");
       const deckEl = $(isPemutihan ? "deckPemutihanEl" : "deckPenghitamanEl");
       if (deckEl) {
@@ -1724,6 +1810,8 @@
     state.game = null;
     state.chat = [];
     state.displayedPos = {};
+    state.prevCash = {};
+    state.pendingCashFloats = [];
     state.lastPopupSeq = 0;
     state.lastParkingSeq = 0;
     state.lastDiceSeq = 0;
