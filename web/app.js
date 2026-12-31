@@ -106,6 +106,7 @@
     lastPopupSeq: 0,
     lastParkingSeq: 0,
     lastDiceSeq: 0,
+    lastPlacedDiceSeq: -1,
     lastMoveSeq: 0,
     lastChatCount: 0,
     displayedPos: {},
@@ -417,13 +418,40 @@
   }
 
   let diceSpinCount = 0;
+  let diceAnimFrame = null;
 
-  function setDieCubeFace(el, val, spinExtra = false, yawOffset = 0) {
-    if (!el) return;
+  function placeDieStatic(cubeEl, val, posX, posY, yawDeg) {
+    if (!cubeEl) return;
+    const holder = cubeEl.parentElement;
+    const shadow = holder?.querySelector(".die-ground-shadow");
     const [rx, ry] = DIE_FACE_ROTATIONS[val] || [0, 0];
-    const turns = spinExtra ? 360 * (2 + (diceSpinCount % 2)) : 0;
-    const rz = yawOffset;
-    el.style.transform = `rotateX(${rx + turns}deg) rotateY(${ry + turns}deg) rotateZ(${rz}deg)`;
+    if (holder) {
+      holder.style.opacity = "1";
+      holder.style.transform = `translate3d(${posX}px, ${posY}px, 0px)`;
+    }
+    if (shadow) {
+      shadow.style.opacity = "0.68";
+      shadow.style.transform = `translateZ(-18px) translate(-3px, 5px) scale(1)`;
+    }
+    cubeEl.style.transform = `translateZ(0px) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${yawDeg}deg)`;
+  }
+
+  function bounceHeightZ(t, startZ) {
+    // 3-bounce realistic gravity curve from right-hand toss onto the felt
+    if (t < 0.42) {
+      const u = t / 0.42;
+      // Start at startZ, arc up slightly, drop to 0 at u=1
+      return Math.max(0, startZ * (1 - u * u) + 34 * Math.sin(Math.PI * u) * (1 - u * 0.4));
+    }
+    if (t < 0.74) {
+      const u = (t - 0.42) / 0.32;
+      return 44 * 4 * u * (1 - u);
+    }
+    if (t < 0.93) {
+      const u = (t - 0.74) / 0.19;
+      return 14 * 4 * u * (1 - u);
+    }
+    return 0;
   }
 
   function runDiceShakeAnimation(finalD1, finalD2) {
@@ -431,28 +459,106 @@
     const d1 = $("die1");
     const d2 = $("die2");
     if (!d1 || !d2) return;
+
+    if (diceAnimFrame) {
+      cancelAnimationFrame(diceAnimFrame);
+      diceAnimFrame = null;
+    }
+
     state.diceAnimating = true;
     diceSpinCount += 1;
 
-    const h1 = d1.parentElement;
-    const h2 = d2.parentElement;
-    h1?.classList.add("rolling");
-    h2?.classList.add("rolling");
+    const specs = [finalD1, finalD2].map((val, i) => {
+      const [trx, tryy] = DIE_FACE_ROTATIONS[val] || [0, 0];
+      const jitterX = (Math.random() - 0.5) * 16;
+      const jitterY = (Math.random() - 0.5) * 16;
+      const targetYaw = (i === 0 ? -15 : 18) + (Math.random() - 0.5) * 14;
+      return {
+        cube: i === 0 ? d1 : d2,
+        holder: (i === 0 ? d1 : d2).parentElement,
+        shadow: (i === 0 ? d1 : d2).parentElement?.querySelector(".die-ground-shadow"),
+        delay: i * 55, // Dadu ke-2 nyusul tipis 55ms biar natural seperti dilempar tangan!
+        startX: 215 + i * 32,
+        startY: (i === 0 ? 48 : -36) + (Math.random() - 0.5) * 20,
+        startZ: 105 + i * 15,
+        endX: (i === 0 ? -25 : 27) + jitterX,
+        endY: (i === 0 ? -7 : 13) + jitterY,
+        startRx: trx - (720 + i * 180),
+        startRy: tryy - (540 + (1 - i) * 180),
+        startRz: targetYaw - (260 + i * 90),
+        endRx: trx,
+        endRy: tryy,
+        endRz: targetYaw,
+      };
+    });
+
+    const duration = 920;
+    const t0 = performance.now();
+    let playedBounce1 = false;
+    let playedBounce2 = false;
+
     playDiceRattle();
 
-    // First lift & tumble high in 3D Z-space, then settle cleanly on exact faces
-    d1.style.transform = `translateZ(34px) rotateX(${240 + diceSpinCount * 90}deg) rotateY(${300 + diceSpinCount * 110}deg) rotateZ(-22deg)`;
-    d2.style.transform = `translateZ(40px) rotateX(${-210 - diceSpinCount * 85}deg) rotateY(${260 + diceSpinCount * 95}deg) rotateZ(28deg)`;
+    function frame(now) {
+      let allDone = true;
+      specs.forEach((s) => {
+        const elapsed = now - t0 - s.delay;
+        if (elapsed < 0) {
+          allDone = false;
+          if (s.holder) {
+            s.holder.style.opacity = "0";
+            s.holder.style.transform = `translate3d(${s.startX}px, ${s.startY}px, 0px)`;
+          }
+          return;
+        }
+        const t = Math.min(1, elapsed / duration);
+        if (t < 1) allDone = false;
 
-    setTimeout(() => {
-      h1?.classList.remove("rolling");
-      h2?.classList.remove("rolling");
-      setDieCubeFace(d1, finalD1, true, -12);
-      setDieCubeFace(d2, finalD2, true, 16);
-      setTimeout(() => {
+        if (!playedBounce1 && t >= 0.42) {
+          playedBounce1 = true;
+          playStepTap();
+        }
+        if (!playedBounce2 && t >= 0.74) {
+          playedBounce2 = true;
+          playStepTap();
+        }
+
+        const easeMove = 1 - Math.pow(1 - t, 3);
+        const easeSpin = 1 - Math.pow(1 - t, 4);
+
+        const x = s.startX + (s.endX - s.startX) * easeMove;
+        const y = s.startY + (s.endY - s.startY) * easeMove;
+        const z = bounceHeightZ(t, s.startZ);
+
+        const rx = s.startRx + (s.endRx - s.startRx) * easeSpin;
+        const ry = s.startRy + (s.endRy - s.startRy) * easeSpin;
+        const rz = s.startRz + (s.endRz - s.startRz) * easeSpin;
+
+        if (s.holder) {
+          s.holder.style.opacity = String(Math.min(1, t / 0.08));
+          s.holder.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0px)`;
+        }
+        if (s.shadow) {
+          const shScale = Math.max(0.58, 1 - z / 240);
+          const shOp = Math.max(0.22, 0.72 - z / 210);
+          const shOffX = -3 - z * 0.14;
+          const shOffY = 5 + z * 0.18;
+          s.shadow.style.opacity = shOp.toFixed(2);
+          s.shadow.style.transform = `translateZ(-18px) translate(${shOffX.toFixed(1)}px, ${shOffY.toFixed(1)}px) scale(${shScale.toFixed(2)})`;
+        }
+        s.cube.style.transform = `translateZ(${z.toFixed(1)}px) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg)`;
+      });
+
+      if (!allDone) {
+        diceAnimFrame = requestAnimationFrame(frame);
+      } else {
+        diceAnimFrame = null;
         state.diceAnimating = false;
-      }, 420);
-    }, 240);
+        state.lastPlacedDiceSeq = state.game?.dice_seq ?? state.lastDiceSeq;
+      }
+    }
+
+    diceAnimFrame = requestAnimationFrame(frame);
   }
 
   let moveAnimTimer = null;
@@ -477,7 +583,7 @@
     state.displayedPos[player_id] = cur;
     renderBoard();
 
-    // Start walking slightly after dice finish shaking
+    // Start walking right after the dice finish throwing & bouncing across the board
     setTimeout(() => {
       moveAnimTimer = setInterval(() => {
         cur = (cur + 1) % 40;
@@ -494,7 +600,7 @@
           }, 220);
         }
       }, 135);
-    }, 420);
+    }, 940);
   }
 
   // ---------- Session & Room Code Boxes ----------
@@ -676,7 +782,7 @@
         state.lastPopupSeq = state.game.popup_seq;
         if (prevPopupSeq > 0 && state.game.last_popup) {
           const popupCopy = state.game.last_popup;
-          const delay = state.game.last_move ? 850 : 120;
+          const delay = state.game.last_move ? 1450 : 120;
           setTimeout(() => showEventPopup(popupCopy), delay);
         }
       }
@@ -686,7 +792,7 @@
         state.lastParkingSeq = state.game.last_parking_ambush.seq;
         if (prevParkingSeq > 0 || isNowPlaying) {
           const ambushCopy = state.game.last_parking_ambush;
-          setTimeout(() => showParkingAmbushBanner(ambushCopy), 780);
+          setTimeout(() => showParkingAmbushBanner(ambushCopy), 1350);
         }
       }
 
@@ -818,8 +924,11 @@
     init3DDiceCubes();
     if (!state.diceAnimating) {
       if (g?.last_dice) {
-        setDieCubeFace($("die1"), g.last_dice[0], false, -12);
-        setDieCubeFace($("die2"), g.last_dice[1], false, 16);
+        if (state.lastPlacedDiceSeq !== g.dice_seq) {
+          placeDieStatic($("die1"), g.last_dice[0], -25, -7, -14);
+          placeDieStatic($("die2"), g.last_dice[1], 27, 13, 18);
+          state.lastPlacedDiceSeq = g.dice_seq;
+        }
         const sum = g.last_dice[0] + g.last_dice[1];
         const roller =
           g.last_dice_player !== null && g.last_dice_player !== undefined
@@ -827,8 +936,8 @@
             : "";
         $("centerStatusPill").textContent = `🎲 ${roller ? roller + ": " : ""}${g.last_dice[0]} + ${g.last_dice[1]} = ${sum}${g.last_dice[0] === g.last_dice[1] ? " (Kembar!)" : ""}`;
       } else {
-        setDieCubeFace($("die1"), 5, false, -12);
-        setDieCubeFace($("die2"), 4, false, 16);
+        placeDieStatic($("die1"), 5, -25, -7, -14);
+        placeDieStatic($("die2"), 4, 27, 13, 18);
         $("centerStatusPill").textContent = "⛵ Sabang (Kanan Atas) 1.000k • 🎁 Bonus (Kiri Atas)";
       }
     }

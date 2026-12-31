@@ -1619,36 +1619,37 @@ html, body {
 .plaque-main { font-family: Georgia, serif; font-size: clamp(0.95rem, 1.9vw, 1.55rem); font-weight: 900; letter-spacing: 3px; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.65); }
 .plaque-sub { font-size: clamp(0.42rem, 0.62vw, 0.58rem); font-weight: 800; letter-spacing: 2.2px; color: var(--gold-bright); margin-top: 2px; }
 
-/* Real 6-Faced 3D Dice Cubes */
+/* Real 6-Faced 3D Dice Cubes with Parabolic Right-to-Center Throw */
 .dice-cluster {
   position: absolute;
-  display: flex;
-  gap: 18px;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
   z-index: 6;
   transform-style: preserve-3d;
-  transform: translate3d(2px, -6px, 24px);
+  transform: translateZ(18px);
+  pointer-events: none;
 }
 
 .die-holder {
-  position: relative;
+  position: absolute;
+  left: -18px;
+  top: -18px;
   width: 36px;
   height: 36px;
   transform-style: preserve-3d;
+  will-change: transform, opacity;
 }
 
 .die-ground-shadow {
   position: absolute;
-  inset: -2px;
+  inset: -3px;
   border-radius: 10px;
-  background: rgba(0, 0, 0, 0.58);
-  filter: blur(7px);
-  transform: translateZ(-20px) translate(-4px, 7px);
-  transition: transform 0.25s ease, opacity 0.25s ease;
-}
-
-.die-holder.rolling .die-ground-shadow {
-  transform: translateZ(-20px) translate(-8px, 14px) scale(0.75);
-  opacity: 0.35;
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.25) 65%, transparent 100%);
+  filter: blur(5px);
+  transform: translateZ(-18px) translate(-3px, 5px);
+  will-change: transform, opacity;
 }
 
 .die-cube {
@@ -1656,7 +1657,7 @@ html, body {
   height: 36px;
   position: relative;
   transform-style: preserve-3d;
-  transition: transform 0.62s cubic-bezier(0.2, 0.85, 0.28, 1.08);
+  will-change: transform;
 }
 
 .die-face {
