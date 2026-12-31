@@ -58,6 +58,10 @@ pub struct CardConfig {
     pub jalan_rusak_fallback: i64,
     pub mati_lampu_rounds: u8,
     pub jalan_rusak_rounds: u8,
+
+    // --- EVENT ACAK: TUKANG PARKIR MENDADAK ---
+    pub tukang_parkir_chance_pct: u8,
+    pub tukang_parkir_fee: i64,
 }
 
 impl Default for CardConfig {
@@ -102,6 +106,8 @@ impl Default for CardConfig {
             jalan_rusak_fallback: 250_000,
             mati_lampu_rounds: 1,
             jalan_rusak_rounds: 2,
+            tukang_parkir_chance_pct: 12,
+            tukang_parkir_fee: 50_000,
         }
     }
 }

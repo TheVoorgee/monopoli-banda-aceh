@@ -204,6 +204,15 @@ pub struct MoveTrace {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParkingAmbush {
+    pub seq: u64,
+    pub player_id: usize,
+    pub tile_name: String,
+    pub amount: i64,
+    pub quip: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum GamePopup {
     Card {
@@ -250,6 +259,7 @@ pub struct GameState {
     pub logs: Vec<LogEntry>,
     pub last_popup: Option<GamePopup>,
     pub popup_seq: u64,
+    pub last_parking_ambush: Option<ParkingAmbush>,
     pub turn_number: u32,
     #[serde(skip)]
     pub card_config: CardConfig,
@@ -269,6 +279,8 @@ pub struct GameState {
     next_trade_id: u64,
     #[serde(skip)]
     next_move_seq: u64,
+    #[serde(skip)]
+    next_parking_seq: u64,
 }
 
 impl GameState {
@@ -332,6 +344,7 @@ impl GameState {
             logs: Vec::new(),
             last_popup: None,
             popup_seq: 0,
+            last_parking_ambush: None,
             turn_number: 0,
             card_config: CardConfig::default(),
             pemutihan_draw: pemutihan,
@@ -342,6 +355,7 @@ impl GameState {
             next_log_id: 1,
             next_trade_id: 1,
             next_move_seq: 1,
+            next_parking_seq: 1,
         };
         gs.push_log(
             "info",
@@ -834,10 +848,63 @@ impl GameState {
         Ok(())
     }
 
+    fn maybe_trigger_tukang_parkir(&mut self, player_id: usize, tile_name: &str) {
+        let chance = self.card_config.tukang_parkir_chance_pct;
+        if chance == 0 || self.players[player_id].bankrupt {
+            return;
+        }
+        let roll: u8 = rand::thread_rng().gen_range(0..100);
+        if roll >= chance {
+            return;
+        }
+        let fee = self.card_config.tukang_parkir_fee;
+        let paid = self.players[player_id].cash.max(0).min(fee);
+        self.players[player_id].cash -= paid;
+
+        let quips = [
+            "PRIIIT! Terus... terus... balas kanan bang! Parkir sini ya!",
+            "PRIIIT! Baru turun udah langsung muncul tukang parkir nih!",
+            "PRIIIT! Aman bang, helm udah dijaga... uang parkirnya dulu!",
+            "PRIIIT! Tadi pas datang kosong, pas mau pergi tiba-tiba ada pluit!",
+            "PRIIIT! Mundur dikit bang... sip, bayar parkir dulu ya!",
+        ];
+        let quip = quips[rand::thread_rng().gen_range(0..quips.len())].to_string();
+        let pname = self.players[player_id].name.clone();
+
+        if paid > 0 {
+            self.push_log(
+                "parkir",
+                format!(
+                    "🦺 TUKANG PARKIR MENDADAK di {tile_name}! {pname} bayar {} — \"{quip}\"",
+                    format_rp(paid)
+                ),
+            );
+        } else {
+            self.push_log(
+                "parkir",
+                format!(
+                    "🦺 Tukang parkir muncul di {tile_name}, tapi dompet {pname} sedang kosong. \"Yaudah lain kali ya bang!\""
+                ),
+            );
+        }
+
+        self.last_parking_ambush = Some(ParkingAmbush {
+            seq: self.next_parking_seq,
+            player_id,
+            tile_name: tile_name.to_string(),
+            amount: paid,
+            quip,
+        });
+        self.next_parking_seq += 1;
+    }
+
     fn resolve_landing(&mut self, player_id: usize, dice_total: usize) {
         let tile_id = self.players[player_id].position;
         let tile = self.board[tile_id].clone();
         let pname = self.players[player_id].name.clone();
+
+        // Peluang kecil tukang parkir tiba-tiba muncul di petak mana pun pemain mendarat!
+        self.maybe_trigger_tukang_parkir(player_id, &tile.name);
 
         match tile.kind {
             TileKind::Start => {
@@ -2906,6 +2973,7 @@ mod tests {
 
     fn setup_players(count: usize) -> GameState {
         let mut g = GameState::new_lobby("Rafi".into(), 6);
+        g.card_config.tukang_parkir_chance_pct = 0; // deterministik untuk test non-parkir
         for i in 1..count {
             g.add_player(format!("Pemain{}", i + 1), false).unwrap();
         }
@@ -3069,5 +3137,28 @@ mod tests {
             }
             _ => panic!("Harusnya langsung lelang paket bank"),
         }
+    }
+
+    #[test]
+    fn tukang_parkir_ambush_triggers_on_any_tile_and_never_bankrupts() {
+        let mut g = setup_players(2);
+        g.card_config.tukang_parkir_chance_pct = 100;
+        g.card_config.tukang_parkir_fee = 50_000;
+
+        let cash_before = g.players[0].cash;
+        g.roll_dice_with_values(0, 1, 2).unwrap(); // mendarat di Alue Naga (3)
+        assert_eq!(g.players[0].cash, cash_before - 50_000);
+        let ambush = g.last_parking_ambush.as_ref().expect("Harus memicu tukang parkir");
+        assert_eq!(ambush.player_id, 0);
+        assert_eq!(ambush.amount, 50_000);
+        assert_eq!(ambush.tile_name, "Alue Naga");
+
+        // Kasus dompet Rp 0 -> tetap santai, tidak bangkrut / tidak masuk DebtResolution
+        g.players[1].cash = 0;
+        g.end_turn(0).unwrap();
+        g.roll_dice_with_values(1, 1, 2).unwrap();
+        assert_eq!(g.players[1].cash, 0);
+        assert!(matches!(g.phase, TurnPhase::AwaitingEndTurn));
+        assert_eq!(g.last_parking_ambush.as_ref().unwrap().amount, 0);
     }
 }

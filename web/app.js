@@ -104,6 +104,7 @@
     activityOpen: false,
     activeActTab: "log",
     lastPopupSeq: 0,
+    lastParkingSeq: 0,
     lastDiceSeq: 0,
     lastMoveSeq: 0,
     lastChatCount: 0,
@@ -143,6 +144,8 @@
   const playBonusChime = () => playTone([523.25, 659.25, 783.99, 1046.5], 0.16, "triangle", 0.06);
   const playCoinSound = () => playTone([660, 880], 0.11, "triangle", 0.055);
   const playCardFlip = () => playTone([390, 580], 0.09, "sine", 0.045);
+  // Suara pluit tukang parkir: PRIIIT!
+  const playWhistleSound = () => playTone([2400, 2650, 2480, 2720], 0.075, "sine", 0.05);
 
   // ---------- Format Helpers ----------
   function formatRp(n) {
@@ -169,6 +172,27 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function showParkingAmbushBanner(ambush) {
+    playWhistleSound();
+    const player = state.game?.players[ambush.player_id];
+    const pname = player ? player.name : "Pemain";
+    const el = document.createElement("div");
+    el.className = "toast parkir-toast";
+    const feeText =
+      ambush.amount > 0
+        ? `<strong style="color:#facc15">-${formatRp(ambush.amount)}</strong> ke Tukang Parkir`
+        : `<span style="color:#fde68a">Dompet kosong — diikhlaskan dulu!</span>`;
+    el.innerHTML = `
+      <div style="font-size:1.65rem;line-height:1">🦺</div>
+      <div style="font-size:0.79rem;line-height:1.4">
+        <div style="font-weight:900;color:#facc15;letter-spacing:0.4px">TUKANG PARKIR MENDADAK • ${esc(ambush.tile_name)}</div>
+        <div><strong>${esc(pname)}</strong> bayar ${feeText}</div>
+        <div style="color:#d6d3c4;font-style:italic;margin-top:2px">"${esc(ambush.quip)}"</div>
+      </div>`;
+    $("toastArea").appendChild(el);
+    setTimeout(() => el.remove(), 5800);
   }
 
   function toast(msg, isError = false) {
@@ -490,6 +514,7 @@
     if (msg.type === "state") {
       const wasPlaying = Boolean(state.game && state.game.phase.phase !== "lobby");
       const prevPopupSeq = state.lastPopupSeq;
+      const prevParkingSeq = state.lastParkingSeq;
       const prevDiceSeq = state.lastDiceSeq;
       const prevMoveSeq = state.lastMoveSeq;
 
@@ -534,6 +559,15 @@
           const popupCopy = state.game.last_popup;
           const delay = state.game.last_move ? 850 : 120;
           setTimeout(() => showEventPopup(popupCopy), delay);
+        }
+      }
+
+      // Trigger Tukang Parkir Ambush Banner (delayed gently after pawn finishes stepping)
+      if (state.game.last_parking_ambush && state.game.last_parking_ambush.seq !== prevParkingSeq) {
+        state.lastParkingSeq = state.game.last_parking_ambush.seq;
+        if (prevParkingSeq > 0 || isNowPlaying) {
+          const ambushCopy = state.game.last_parking_ambush;
+          setTimeout(() => showParkingAmbushBanner(ambushCopy), 780);
         }
       }
 
@@ -1691,6 +1725,7 @@
     state.chat = [];
     state.displayedPos = {};
     state.lastPopupSeq = 0;
+    state.lastParkingSeq = 0;
     state.lastDiceSeq = 0;
     state.lastMoveSeq = 0;
     closePropertyDrawer();
