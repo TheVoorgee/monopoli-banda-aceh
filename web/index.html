@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Monopoli Banda Aceh — 3D Multiplayer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -25,8 +28,8 @@
         </div>
         <div class="brand-copy">
           <div class="brand-title">Monopoli</div>
-          <div class="brand-sub">Banda Aceh 3D Multiplayer Board Game</div>
-          <div class="brand-pill">EDISI KUTA RAJA &amp; PULAU WEH</div>
+          <div class="brand-sub">Keliling Banda Aceh bareng teman</div>
+          <div class="brand-pill">Edisi Kuta Raja &amp; Sabang</div>
         </div>
       </div>
 
@@ -43,12 +46,12 @@
         <div class="playing-as-card">
           <div class="avatar-ring" id="landingAvatar"></div>
           <div class="playing-as-body">
-            <label for="inputPlayerName" class="micro-label">BERMAIN SEBAGAI</label>
+            <label for="inputPlayerName" class="micro-label">Main sebagai</label>
             <input
               id="inputPlayerName"
               type="text"
               maxlength="20"
-              placeholder="Masukkan namamu..."
+              placeholder="Tulis namamu..."
               value="Teuku Rafi"
               autocomplete="off"
             />
@@ -57,7 +60,7 @@
 
         <div class="capacity-block">
           <div class="capacity-header">
-            <span class="micro-label">👥 KAPASITAS MEJA</span>
+            <span class="micro-label">👥 Jumlah pemain</span>
             <span id="capacityLabel" class="gold-label">4 Pemain</span>
           </div>
           <div class="capacity-pills" id="capacityPills">
@@ -77,7 +80,7 @@
         <div class="divider-row"><span>atau gabung teman</span></div>
 
         <div class="room-code-block">
-          <div class="micro-label">KODE ROOM</div>
+          <div class="micro-label">Kode room teman</div>
           <div class="code-boxes" id="codeBoxes">
             <input type="text" maxlength="1" class="code-box" data-idx="0" autocomplete="off" aria-label="Karakter 1" />
             <input type="text" maxlength="1" class="code-box" data-idx="1" autocomplete="off" aria-label="Karakter 2" />
@@ -95,8 +98,8 @@
         <div class="sabang-mini-note">
           <span class="sabang-dot">⛵</span>
           <div>
-            <strong>Sabang (Kanan Atas) &amp; Bonus (Kiri Atas)</strong><br />
-            Mendarat di Sabang bayar tiket kapal <strong>1.000k</strong> → mengisi Pot Bonus!
+            <strong>Sabang &amp; Petak Bonus</strong><br />
+            Mampir ke Sabang bayar tiket kapal <strong>1.000k</strong>, uangnya ngumpul di Petak Bonus!
           </div>
         </div>
 
@@ -127,14 +130,13 @@
         <div class="sabang-mini-note">
           <span class="sabang-dot">♟️</span>
           <div>
-            <strong>Aturan Main:</strong> Selesaikan <strong>1 putaran (gajian)</strong> dulu sebelum beli tanah.
-            Bidak memakai <strong>bidak catur</strong>, dan aset pemain bangkrut dilelang Bank per baris <strong>diskon 70%</strong>!
+            <strong>Info singkat:</strong> Putaran pertama jalan dulu sampai gajian di Mulai baru bisa beli tanah. Aset pemain bangkrut dilelang Bank per baris diskon <strong>70%</strong>!
           </div>
         </div>
 
         <div class="lobby-cta">
-          <div id="lobbyWaitText" class="muted-xs" style="text-align:center">Menunggu host memulai permainan...</div>
-          <button id="btnStartGame" class="btn-gold-hero hidden">▶ Mulai Permainan</button>
+          <div id="lobbyWaitText" class="muted-xs" style="text-align:center">Nunggu host mulai main...</div>
+          <button id="btnStartGame" class="btn-gold-hero hidden">▶ Mulai Main</button>
           <button id="btnLeaveLobby" class="btn-dark-hero btn-sm-h">Keluar Room</button>
         </div>
       </div>
@@ -338,7 +340,7 @@
       </div>
 
       <div class="stage-hint" id="stageHint">
-        Seret meja untuk putar kamera 3D • Scroll untuk zoom • Klik petak untuk Sertifikat Properti
+        Seret meja buat geser kamera 3D • Scroll buat zoom • Klik petak buat lihat detail
       </div>
     </main>
 
@@ -439,17 +441,16 @@
       <div class="modal-backdrop" data-close="rulesModal"></div>
       <div class="modal-card rules-modal-card">
         <button class="modal-close" data-close="rulesModal" aria-label="Tutup">✕</button>
-        <h3 class="modal-heading">📜 Aturan Monopoli Banda Aceh</h3>
+        <h3 class="modal-heading">📜 Cara Main Monopoli Banda Aceh</h3>
         <ul class="rules-list">
-          <li><strong>1 Putaran Dulu (Gajian):</strong> Pemain baru boleh membeli tanah setelah melewati <em>MULAI</em> minimal 1× (+2.000k). Sebelum itu, tanah kosong dilewati saja.</li>
-          <li><strong>Kepemilikan &amp; Wajib Lelang:</strong> Tanah yang sudah dibeli tidak bisa diambil alih paksa — hanya bisa ditawar lewat <strong>Trade</strong>. Tanah kosong yang tidak dibeli <strong>wajib dilelang</strong>.</li>
-          <li><strong>Upgrade Rumah &amp; Hotel:</strong> Harus punya <strong>1 set warna lengkap</strong> (contoh: Gampong Jawa + Alue Naga), bangun secara merata bebas terus sampai Hotel. Boleh upgrade saat giliran sendiri walau belum kocok dadu dan dari petak mana saja <strong>kecuali saat di Penjara</strong>.</li>
-          <li><strong>Sudut Kiri Atas — PETAK BONUS:</strong> Menerima seluruh <strong>Pot Bonus</strong> (minimal 500k) + <strong>1× Upgrade Gratis</strong> jika memiliki set warna lengkap.</li>
-          <li><strong>Sudut Kanan Atas — SABANG (Pulau Weh):</strong> Setiap mendarat wajib bayar <strong>Tiket Kapal 1.000k ke Bank</strong> (mengisi Pot Bonus), terlepas siapa pemilik wilayah mana pun.</li>
-          <li><strong>Deck PEMUTIHAN (17 Kartu Positif):</strong> Berisi keuntungan, diskon beli tanah 50%, Orang Dalam bebas sewa, Renovasi Gratis, Harga Tanah Naik 2×, Santet Orang, dan kartu simpan (<em>Kartu Pemutihan Pajak</em> &amp; <em>Bebas Penjara</em>).</li>
-          <li><strong>Deck PENGHITAMAN (17 Kartu Negatif):</strong> Berisi tilang Simpang 5, Bayar Ormas, Kena Razia dadu, Memuliakan Tamu, Gempa Bumi, Mati Lampu, Kena Gusur, Jalan Rusak 2 putaran, Pajak Mendadak, dan ujian hidup lainnya!</li>
-          <li><strong>🦺 Tukang Parkir Mendadak:</strong> Ada peluang kecil (<strong>4%</strong>) di petak mana pun kamu mendarat untuk tiba-tiba disambut pluit tukang parkir (bayar santai <strong>50k</strong>, tidak bikin bangkrut).</li>
-          <li><strong>Menang &amp; Lelang Bangkrut 70%:</strong> Menang hanya saat semua lawan bangkrut. Aset pemain bangkrut masuk ke Bank dan langsung dilelang <strong>paket sebaris</strong> mulai harga murah (<strong>diskon 70%</strong>)!</li>
+          <li><strong>Putaran 1 jalan santai dulu:</strong> Baru bisa beli tanah setelah lewat <em>MULAI</em> sekali (+2.000k). Sebelum itu, tanah kosong dilewati aja.</li>
+          <li><strong>Beli, Lelang &amp; Trade:</strong> Tanah milik orang lain cuma bisa ditawar lewat <strong>Trade</strong>. Tanah kosong yang gak dibeli otomatis masuk <strong>Lelang</strong>.</li>
+          <li><strong>Bangun Rumah &amp; Hotel:</strong> Kumpulin 1 set warna dulu, lalu bebas upgrade merata sampai Hotel kapan aja pas giliranmu (kecuali lagi di Penjara).</li>
+          <li><strong>Kiri Atas — Petak Bonus:</strong> Dapat semua <strong>Pot Bonus</strong> (min 500k) + <strong>1× Upgrade Gratis</strong> kalau udah punya 1 set warna.</li>
+          <li><strong>Kanan Atas — Sabang:</strong> Tiap mendarat wajib bayar tiket kapal <strong>1.000k</strong> ke Bank (masuk ke Pot Bonus).</li>
+          <li><strong>Kartu Pemutihan &amp; Penghitaman:</strong> Pemutihan isinya berkah &amp; kartu simpan, Penghitaman isinya ujian hidup khas Aceh!</li>
+          <li><strong>🦺 Tukang Parkir:</strong> Ada peluang <strong>4%</strong> tiba-tiba ditiup pluit di mana aja (bayar santai <strong>50k</strong>, gak bikin bangkrut).</li>
+          <li><strong>Menang &amp; Bangkrut:</strong> Menang kalau semua lawan bangkrut. Aset yang bangkrut disita Bank lalu dilelang per baris <strong>diskon 70%</strong>!</li>
         </ul>
       </div>
     </div>

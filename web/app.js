@@ -879,9 +879,9 @@
     $("btnStartGame").disabled = g.players.length < 2;
     $("lobbyWaitText").textContent = isHost
       ? g.players.length < 2
-        ? "Minimal 2 pemain untuk mulai (undang teman atau tambah Bot AI)."
-        : "Semua siap! Tekan Mulai Permainan kapan saja."
-      : "Menunggu host memulai permainan...";
+        ? "Minimal 2 orang ya buat mulai — ajak teman atau tambah Bot AI."
+        : "Udah siap nih! Klik Mulai Main kapan aja."
+      : "Nunggu host mulai main...";
 
     $("lobbyPlayersList").innerHTML = g.players
       .map((p) => {
@@ -1347,16 +1347,16 @@
     if (ph.phase === "awaiting_roll") {
       const lapHint =
         cur.laps_completed === 0
-          ? " • Putaran 1: lewat MULAI dulu untuk izin beli tanah"
+          ? " • Putaran 1: keliling dulu sampai gajian ya"
           : cur.free_upgrades > 0
-            ? ` • 🎁 Punya ${cur.free_upgrades}× Upgrade Gratis`
+            ? ` • 🎁 Ada ${cur.free_upgrades}× Upgrade Gratis`
             : "";
       left.innerHTML = `
         <div>
-          <div style="font-weight:800;font-size:0.9rem">
-            ${isMyTurn ? (cur.in_jail ? "⛓️ Giliranmu di Penjara." : g.pending_extra_roll ? "🎲 Dadu Kembar! Kocok lagi." : "Giliranmu. Kocok dadu.") : `Menunggu ${esc(cur.name)} mengocok dadu...`}
+          <div style="font-weight:700;font-size:0.95rem">
+            ${isMyTurn ? (cur.in_jail ? "⛓️ Lagi di Penjara nih." : g.pending_extra_roll ? "🎲 Dadu kembar! Lempar lagi!" : "Giliranmu nih! Lempar dadu dulu.") : `Nunggu ${esc(cur.name)} lempar dadu...`}
           </div>
-          <div class="muted-xs">Posisi: ${esc(g.board[cur.position].name)}${lapHint}</div>
+          <div class="muted-xs">Di ${esc(g.board[cur.position].name)}${lapHint}</div>
         </div>`;
       if (isMyTurn) {
         if (cur.in_jail) {
@@ -1374,7 +1374,7 @@
             );
           }
         }
-        addDockBtn(right, "🎲 Kocok Dadu", "dock-btn-gold", "R", () =>
+        addDockBtn(right, "🎲 Lempar Dadu", "dock-btn-gold", "R", () =>
           sendAction({ type: "roll_dice" })
         );
       }
@@ -1541,11 +1541,11 @@
       const sum = d ? d[0] + d[1] : "";
       left.innerHTML = `
         <div>
-          <div style="font-weight:800;font-size:0.9rem">${d ? `🎲 ${d[0]} + ${d[1]} = ${sum} • ` : ""}${esc(cur.name)} di ${esc(g.board[cur.position].name)}</div>
-          <div class="muted-xs">Klik properti di papan untuk bangun rumah/hotel atau gadai sebelum mengakhiri giliran.</div>
+          <div style="font-weight:700;font-size:0.94rem">${d ? `🎲 ${d[0]} + ${d[1]} = ${sum} • ` : ""}${esc(cur.name)} sampai di ${esc(g.board[cur.position].name)}</div>
+          <div class="muted-xs">Mau bangun rumah atau gadai dulu? Klik petaknya, atau langsung lanjut.</div>
         </div>`;
       if (isMyTurn) {
-        addDockBtn(right, "→ Akhiri Giliran", "dock-btn-gold", "E", () =>
+        addDockBtn(right, "Lanjut Giliran →", "dock-btn-gold", "E", () =>
           sendAction({ type: "end_turn" })
         );
       }
@@ -1564,7 +1564,7 @@
   function renderChat() {
     const box = $("chatMessages");
     if (state.chat.length === 0) {
-      box.innerHTML = `<div class="muted-xs" style="padding:8px">Belum ada pesan obrolan.</div>`;
+      box.innerHTML = `<div class="muted-xs" style="padding:10px">Belum ada obrolan nih, sapa temanmu dulu!</div>`;
       return;
     }
     box.innerHTML = state.chat
@@ -1886,11 +1886,10 @@
       card.classList.add("sabang-event");
       $("eventModalBody").innerHTML = `
         <div class="event-big-icon">⛵</div>
-        <div class="micro-label" style="text-align:center;color:#7dd3fc">SUDUT KANAN ATAS • PULAU WEH</div>
-        <h3 style="text-align:center;font-family:Georgia,serif;color:#f5d68a;margin:6px 0;font-size:1.25rem">Berlayar ke SABANG!</h3>
-        <p style="text-align:center;line-height:1.5;font-size:0.86rem">
-          <strong>${esc(pname)}</strong> wajib membayar <strong>Tiket Kapal ${formatRp(popup.amount)}</strong> ke Bank
-          (terlepas siapa pemilik wilayah mana pun). Dana ini mengisi Pot Petak Bonus!
+        <div class="micro-label" style="text-align:center;color:#7dd3fc">Sudut Kanan Atas • Pulau Weh</div>
+        <h3 style="text-align:center;font-family:'Fredoka',sans-serif;color:#f5d68a;margin:8px 0;font-size:1.3rem">Berlayar ke Sabang!</h3>
+        <p style="text-align:center;line-height:1.6;font-size:0.9rem">
+          <strong>${esc(pname)}</strong> bayar tiket kapal <strong>${formatRp(popup.amount)}</strong> ke Bank. Uangnya langsung masuk ke Pot Bonus!
         </p>`;
       $("eventModal").classList.remove("hidden");
     } else if (popup.event === "bonus_corner") {
@@ -1898,11 +1897,11 @@
       card.classList.add("bonus-event");
       $("eventModalBody").innerHTML = `
         <div class="event-big-icon">🎁</div>
-        <div class="micro-label" style="text-align:center;color:#f5d68a">SUDUT KIRI ATAS • PETAK BONUS</div>
-        <h3 style="text-align:center;font-family:Georgia,serif;color:#fff;margin:6px 0;font-size:1.25rem">Rezeki Banda Aceh!</h3>
-        <p style="text-align:center;line-height:1.5;font-size:0.86rem">
-          <strong>${esc(pname)}</strong> memenangkan Pot Bonus sebesar <strong style="color:#f5d68a">${formatRp(popup.amount)}</strong>!
-          ${popup.got_free_upgrade ? "<br/>✨ Plus <strong>1× Tiket Upgrade Rumah/Hotel GRATIS</strong> untuk set warnamu!" : "<br/>Kumpulkan 1 set warna lengkap agar lain kali dapat bonus Upgrade Gratis!"}
+        <div class="micro-label" style="text-align:center;color:#f5d68a">Sudut Kiri Atas • Petak Bonus</div>
+        <h3 style="text-align:center;font-family:'Fredoka',sans-serif;color:#fff;margin:8px 0;font-size:1.3rem">Rezeki Banda Aceh!</h3>
+        <p style="text-align:center;line-height:1.6;font-size:0.9rem">
+          <strong>${esc(pname)}</strong> dapat Pot Bonus <strong style="color:#f5d68a">${formatRp(popup.amount)}</strong>!
+          ${popup.got_free_upgrade ? "<br/>✨ Plus <strong>1× Upgrade Gratis</strong> buat set warnamu!" : "<br/>Kumpulin 1 set warna biar lain kali dapat bonus Upgrade Gratis!"}
         </p>`;
       $("eventModal").classList.remove("hidden");
     } else if (popup.event === "card") {
@@ -1921,9 +1920,9 @@
       const badgeColor = isPemutihan ? "#86efac" : "#fca5a5";
       $("eventModalBody").innerHTML = `
         <div class="event-big-icon">${esc(popup.icon || (isPemutihan ? "✦" : "⚡"))}</div>
-        <div class="micro-label" style="text-align:center;color:${badgeColor}">DECK ${isPemutihan ? "PEMUTIHAN (POSITIF)" : "PENGHITAMAN (NEGATIF)"} • ${esc(pname)}</div>
-        <h3 style="text-align:center;font-family:Georgia,serif;margin:8px 0;color:${isPemutihan ? "#f5d68a" : "#fecaca"};font-size:1.22rem">${esc(popup.title)}</h3>
-        <p style="text-align:center;line-height:1.5;font-size:0.86rem;color:#e5eeec">${esc(popup.text)}</p>
+        <div class="micro-label" style="text-align:center;color:${badgeColor}">Deck ${isPemutihan ? "Pemutihan (Positif)" : "Penghitaman (Negatif)"} • ${esc(pname)}</div>
+        <h3 style="text-align:center;font-family:'Fredoka',sans-serif;margin:8px 0;color:${isPemutihan ? "#f5d68a" : "#fecaca"};font-size:1.28rem">${esc(popup.title)}</h3>
+        <p style="text-align:center;line-height:1.6;font-size:0.9rem;color:#e5eeec">${esc(popup.text)}</p>
         ${popup.result_note ? `<div class="event-result-pill">${esc(popup.result_note)}</div>` : ""}`;
       $("eventModal").classList.remove("hidden");
     }
