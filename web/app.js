@@ -119,7 +119,7 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // ---------- Online SFX Audio Assets (Royalty-Free Mixkit & Google Actions CDN) ----------
+  // ---------- Online SFX Audio Assets (0ms AudioBuffer for CORS assets + Pre-warmed HTMLAudio Pool) ----------
   const SFX_URLS = {
     dice: "https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg",
     step: "https://actions.google.com/sounds/v1/cartoon/pop.ogg",
@@ -134,8 +134,8 @@
   };
 
   const SFX_VOLUMES = {
-    dice: 0.45,
-    step: 0.28,
+    dice: 0.5,
+    step: 0.32,
     card: 0.55,
     gain: 0.45,
     spend: 0.42,
@@ -146,36 +146,93 @@
     win: 0.55,
   };
 
-  const sfxTemplates = {};
-  Object.entries(SFX_URLS).forEach(([key, url]) => {
-    const audio = new Audio(url);
-    audio.preload = "auto";
-    sfxTemplates[key] = audio;
-  });
+  // Web Audio buffer cache for CORS-enabled online assets (dice, step, sabang) -> 0ms exact sync!
+  let sfxAudioCtx = null;
+  const sfxBuffers = {};
+  const sfxPool = {};
 
-  function playSfx(name) {
-    if (!state.soundOn) return;
-    const url = SFX_URLS[name];
-    if (!url) return;
+  function getSfxCtx() {
     try {
-      const base = sfxTemplates[name];
-      const clip = base ? base.cloneNode() : new Audio(url);
+      sfxAudioCtx = sfxAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (sfxAudioCtx.state === "suspended") sfxAudioCtx.resume().catch(() => {});
+      return sfxAudioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function preloadOnlineSfx() {
+    Object.entries(SFX_URLS).forEach(([key, url]) => {
+      // Pre-warm a pool of 3 HTMLAudioElements for instant zero-clone playback
+      sfxPool[key] = [0, 1, 2].map(() => {
+        const a = new Audio(url);
+        a.preload = "auto";
+        a.volume = SFX_VOLUMES[key] ?? 0.45;
+        return a;
+      });
+      // For CORS-enabled Google Actions assets, also decode into AudioBuffer for 0ms step/bounce sync
+      if (url.includes("actions.google.com")) {
+        fetch(url)
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((buf) => {
+            if (!buf) return;
+            const ctx = getSfxCtx();
+            if (ctx) {
+              ctx.decodeAudioData(buf, (decoded) => {
+                sfxBuffers[key] = decoded;
+              }, () => {});
+            }
+          })
+          .catch(() => {});
+      }
+    });
+  }
+
+  const sfxPoolCursor = {};
+
+  function playSfx(name, rate = 1.0) {
+    if (!state.soundOn) return;
+    // Prefer decoded AudioBuffer for sample-accurate 0ms sync!
+    if (sfxBuffers[name]) {
+      const ctx = getSfxCtx();
+      if (ctx) {
+        try {
+          const src = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          src.buffer = sfxBuffers[name];
+          src.playbackRate.value = rate;
+          gain.gain.value = SFX_VOLUMES[name] ?? 0.45;
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(0);
+          return;
+        } catch (_) {}
+      }
+    }
+    const pool = sfxPool[name];
+    if (!pool || !pool.length) return;
+    try {
+      const idx = (sfxPoolCursor[name] || 0) % pool.length;
+      sfxPoolCursor[name] = idx + 1;
+      const clip = pool[idx];
       clip.volume = SFX_VOLUMES[name] ?? 0.45;
+      clip.playbackRate = rate;
+      clip.currentTime = 0;
       const p = clip.play();
       if (p && typeof p.catch === "function") p.catch(() => {});
     } catch (_) {}
   }
 
-  const playDiceRattle = () => playSfx("dice");
-  const playStepTap = () => playSfx("step");
-  const playSabangHorn = () => playSfx("sabang");
-  const playBonusChime = () => playSfx("bonus");
-  const playCoinSound = () => playSfx("spend");
-  const playGainSound = () => playSfx("gain");
-  const playLossSound = () => playSfx("loss");
-  const playCardFlip = () => playSfx("card");
-  const playWhistleSound = () => playSfx("whistle");
-  const playWinSound = () => playSfx("win");
+  const playDiceRattle = () => playSfx("dice", 1.0);
+  const playStepTap = (stepIdx = 0) => playSfx("step", 0.96 + (stepIdx % 4) * 0.04);
+  const playSabangHorn = () => playSfx("sabang", 1.0);
+  const playBonusChime = () => playSfx("bonus", 1.0);
+  const playCoinSound = () => playSfx("spend", 1.0);
+  const playGainSound = () => playSfx("gain", 1.0);
+  const playLossSound = () => playSfx("loss", 1.0);
+  const playCardFlip = () => playSfx("card", 1.0);
+  const playWhistleSound = () => playSfx("whistle", 1.0);
+  const playWinSound = () => playSfx("win", 1.0);
 
   // ---------- Floating +Rp / -Rp Cash Delta Notifications ----------
   function showCashDeltaPill(playerName, delta, isMe) {
@@ -417,10 +474,14 @@
     });
   }
 
+  const DICE_THROW_MS = 920;
+  const PAWN_STEP_MS = 210;
+
   let diceSpinCount = 0;
   let diceAnimFrame = null;
 
-  function placeDieStatic(cubeEl, val, posX, posY, yawDeg) {
+  // Letakkan kubus dadu 3D rata & tegak lurus (rotateZ = 0deg!) sehingga angka hasil tepat di sisi PALING ATAS (+Z)
+  function placeDieStatic(cubeEl, val, posX, posY) {
     if (!cubeEl) return;
     const holder = cubeEl.parentElement;
     const shadow = holder?.querySelector(".die-ground-shadow");
@@ -430,17 +491,17 @@
       holder.style.transform = `translate3d(${posX}px, ${posY}px, 0px)`;
     }
     if (shadow) {
-      shadow.style.opacity = "0.68";
-      shadow.style.transform = `translateZ(-18px) translate(-3px, 5px) scale(1)`;
+      shadow.style.opacity = "0.7";
+      shadow.style.transform = `translateZ(-21px) translate(-3px, 5px) scale(1)`;
     }
-    cubeEl.style.transform = `translateZ(0px) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${yawDeg}deg)`;
+    // Urutan: translateZ -> rotateZ(0deg) -> rotateX -> rotateY (TIDAK MIRING!)
+    cubeEl.style.transform = `translateZ(0px) rotateZ(0deg) rotateX(${rx}deg) rotateY(${ry}deg)`;
   }
 
   function bounceHeightZ(t, startZ) {
-    // 3-bounce realistic gravity curve from right-hand toss onto the felt
+    // 3 pantulan gravitasi parabola dari lemparan kanan menuju tengah papan
     if (t < 0.42) {
       const u = t / 0.42;
-      // Start at startZ, arc up slightly, drop to 0 at u=1
       return Math.max(0, startZ * (1 - u * u) + 34 * Math.sin(Math.PI * u) * (1 - u * 0.4));
     }
     if (t < 0.74) {
@@ -470,29 +531,29 @@
 
     const specs = [finalD1, finalD2].map((val, i) => {
       const [trx, tryy] = DIE_FACE_ROTATIONS[val] || [0, 0];
-      const jitterX = (Math.random() - 0.5) * 16;
-      const jitterY = (Math.random() - 0.5) * 16;
-      const targetYaw = (i === 0 ? -15 : 18) + (Math.random() - 0.5) * 14;
+      const jitterX = (Math.random() - 0.5) * 10;
+      const jitterY = (Math.random() - 0.5) * 10;
       return {
         cube: i === 0 ? d1 : d2,
         holder: (i === 0 ? d1 : d2).parentElement,
         shadow: (i === 0 ? d1 : d2).parentElement?.querySelector(".die-ground-shadow"),
-        delay: i * 55, // Dadu ke-2 nyusul tipis 55ms biar natural seperti dilempar tangan!
+        delay: i * 50,
         startX: 215 + i * 32,
-        startY: (i === 0 ? 48 : -36) + (Math.random() - 0.5) * 20,
-        startZ: 105 + i * 15,
-        endX: (i === 0 ? -25 : 27) + jitterX,
-        endY: (i === 0 ? -7 : 13) + jitterY,
+        startY: (i === 0 ? 44 : -34) + (Math.random() - 0.5) * 16,
+        startZ: 108 + i * 14,
+        endX: (i === 0 ? -30 : 30) + jitterX,
+        endY: (i === 0 ? -6 : 10) + jitterY,
+        // Berputar penuh 360*k lalu mendarat lurus di rotateZ(0deg) dengan angka hasil tepat di sisi ATAS!
         startRx: trx - (720 + i * 180),
         startRy: tryy - (540 + (1 - i) * 180),
-        startRz: targetYaw - (260 + i * 90),
+        startRz: -(360 + i * 180),
         endRx: trx,
         endRy: tryy,
-        endRz: targetYaw,
+        endRz: 0,
       };
     });
 
-    const duration = 920;
+    const duration = DICE_THROW_MS;
     const t0 = performance.now();
     let playedBounce1 = false;
     let playedBounce2 = false;
@@ -516,11 +577,11 @@
 
         if (!playedBounce1 && t >= 0.42) {
           playedBounce1 = true;
-          playStepTap();
+          playSfx("step", 0.82);
         }
         if (!playedBounce2 && t >= 0.74) {
           playedBounce2 = true;
-          playStepTap();
+          playSfx("step", 0.92);
         }
 
         const easeMove = 1 - Math.pow(1 - t, 3);
@@ -544,9 +605,10 @@
           const shOffX = -3 - z * 0.14;
           const shOffY = 5 + z * 0.18;
           s.shadow.style.opacity = shOp.toFixed(2);
-          s.shadow.style.transform = `translateZ(-18px) translate(${shOffX.toFixed(1)}px, ${shOffY.toFixed(1)}px) scale(${shScale.toFixed(2)})`;
+          s.shadow.style.transform = `translateZ(-21px) translate(${shOffX.toFixed(1)}px, ${shOffY.toFixed(1)}px) scale(${shScale.toFixed(2)})`;
         }
-        s.cube.style.transform = `translateZ(${z.toFixed(1)}px) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg)`;
+        // PENTING: rotateZ di KIRI agar putaran yaw tetap pada sumbu vertikal meja & saat berhenti (rz=0) kubus 100% rata!
+        s.cube.style.transform = `translateZ(${z.toFixed(1)}px) rotateZ(${rz.toFixed(1)}deg) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
       });
 
       if (!allDone) {
@@ -576,7 +638,7 @@
     Object.keys(moveAnims).forEach((k) => cancelPawnAnim(Number(k)));
   }
 
-  function runPawnStepAnimation(move) {
+  function runPawnStepAnimation(move, onArrive) {
     const { player_id, from, to, teleport } = move;
     cancelPawnAnim(player_id);
 
@@ -584,11 +646,13 @@
     if (teleport || stepsTotal === 0) {
       state.displayedPos[player_id] = to;
       state.hoppingPlayer = player_id;
+      playStepTap(0);
       renderBoard();
       const tId = setTimeout(() => {
         if (state.hoppingPlayer === player_id) state.hoppingPlayer = null;
         delete moveAnims[player_id];
         renderBoard();
+        if (onArrive) onArrive();
       }, 240);
       moveAnims[player_id] = { timeoutId: tId, intervalId: null, targetPos: to };
       return;
@@ -596,41 +660,53 @@
 
     let cur = from;
     let stepsLeft = stepsTotal;
+    let stepIndex = 0;
     state.displayedPos[player_id] = cur;
     renderBoard();
 
     const entry = { timeoutId: null, intervalId: null, targetPos: to };
     moveAnims[player_id] = entry;
 
-    // Mulai melangkah tepat setelah animasi lempar dadu selesai
+    // Mulai melangkah tepat setelah dadu selesai dilempar & berhenti rata di tengah
     entry.timeoutId = setTimeout(() => {
       entry.timeoutId = null;
       if (moveAnims[player_id] !== entry) return;
 
-      entry.intervalId = setInterval(() => {
+      const doOneStep = () => {
         if (moveAnims[player_id] !== entry) {
-          clearInterval(entry.intervalId);
+          if (entry.intervalId) clearInterval(entry.intervalId);
           return;
         }
         cur = (cur + 1) % 40;
         stepsLeft -= 1;
+        stepIndex += 1;
         state.displayedPos[player_id] = cur;
         state.hoppingPlayer = player_id;
-        playStepTap();
+        // Bunyikan suara langkah sinkron tepat di setiap lompatan petak!
+        playStepTap(stepIndex);
         renderBoard();
 
         if (stepsLeft <= 0 || cur === to) {
           state.displayedPos[player_id] = to;
-          clearInterval(entry.intervalId);
-          entry.intervalId = null;
+          if (entry.intervalId) {
+            clearInterval(entry.intervalId);
+            entry.intervalId = null;
+          }
           entry.timeoutId = setTimeout(() => {
             if (state.hoppingPlayer === player_id) state.hoppingPlayer = null;
             if (moveAnims[player_id] === entry) delete moveAnims[player_id];
             renderBoard();
-          }, 200);
+            if (onArrive) onArrive();
+          }, 210);
         }
-      }, 135);
-    }, 940);
+      };
+
+      // Langkah pertama langsung jalan di frame 0 setelah dadu berhenti
+      doOneStep();
+      if (stepsLeft > 0) {
+        entry.intervalId = setInterval(doOneStep, PAWN_STEP_MS);
+      }
+    }, DICE_THROW_MS + 40);
   }
 
   // ---------- Session & Room Code Boxes ----------
@@ -782,22 +858,45 @@
         return;
       }
 
-      // Track cash deltas (+k / -k) for floating notifications & coin SFX
-      let anyGain = false;
-      let anySpend = false;
+      // Collect cash deltas (+k / -k) to play AFTER pawn finishes stepping (or immediately if no move)
+      const cashEvents = [];
       state.game.players.forEach((p) => {
         const oldCash = state.prevCash[p.id];
         if (isNowPlaying && oldCash !== undefined && p.cash !== oldCash) {
-          const delta = p.cash - oldCash;
-          state.pendingCashFloats.push({ playerId: p.id, delta });
-          showCashDeltaPill(p.name, delta, p.id === state.playerId);
-          if (delta > 0) anyGain = true;
-          else anySpend = true;
+          cashEvents.push({ playerId: p.id, name: p.name, delta: p.cash - oldCash });
         }
         state.prevCash[p.id] = p.cash;
       });
-      if (anyGain) playGainSound();
-      else if (anySpend) playCoinSound();
+
+      const triggerCashFeedback = () => {
+        if (!cashEvents.length) return;
+        let anyGain = false;
+        let anySpend = false;
+        cashEvents.forEach(({ playerId, name, delta }) => {
+          state.pendingCashFloats.push({ playerId, delta });
+          showCashDeltaPill(name, delta, playerId === state.playerId);
+          if (delta > 0) anyGain = true;
+          else anySpend = true;
+        });
+        flushCardCashFloats();
+        if (anyGain) playGainSound();
+        else if (anySpend) playCoinSound();
+      };
+
+      const hasNewMove = Boolean(state.game.last_move && state.game.last_move.seq !== prevMoveSeq);
+      const hasNewPopup = Boolean(state.game.popup_seq && state.game.popup_seq !== prevPopupSeq && state.game.last_popup);
+      const hasNewParking = Boolean(state.game.last_parking_ambush && state.game.last_parking_ambush.seq !== prevParkingSeq);
+
+      const popupCopy = hasNewPopup ? state.game.last_popup : null;
+      const ambushCopy = hasNewParking ? state.game.last_parking_ambush : null;
+      if (hasNewPopup) state.lastPopupSeq = state.game.popup_seq;
+      if (hasNewParking) state.lastParkingSeq = state.game.last_parking_ambush.seq;
+
+      const triggerArrivalEffects = () => {
+        triggerCashFeedback();
+        if (ambushCopy) showParkingAmbushBanner(ambushCopy);
+        if (popupCopy) showEventPopup(popupCopy);
+      };
 
       // Trigger Dice Throw Animation on new roll
       if (state.game.dice_seq && state.game.dice_seq !== prevDiceSeq && state.game.last_dice) {
@@ -805,19 +904,18 @@
         runDiceShakeAnimation(state.game.last_dice[0], state.game.last_dice[1]);
       }
 
-      // Trigger Step-by-Step Pawn Animation ONLY on a genuinely new move
-      if (state.game.last_move && state.game.last_move.seq !== prevMoveSeq) {
+      // Trigger Step-by-Step Pawn Animation ONLY on a genuinely new move,
+      // then fire cash SFX / popup / parkir RIGHT WHEN the pawn lands!
+      if (hasNewMove) {
         state.lastMoveSeq = state.game.last_move.seq;
         const movingPid = state.game.last_move.player_id;
-        // Sinkronkan pemain lain yang tidak sedang beranimasi
         state.game.players.forEach((p) => {
           if (p.id !== movingPid && !moveAnims[p.id]) {
             state.displayedPos[p.id] = p.position;
           }
         });
-        runPawnStepAnimation(state.game.last_move);
+        runPawnStepAnimation(state.game.last_move, triggerArrivalEffects);
       } else {
-        // Jangan timpa posisi pemain yang animasi jalannya masih berlangsung menuju posisi server saat ini
         state.game.players.forEach((p) => {
           const anim = moveAnims[p.id];
           if (!anim) {
@@ -827,23 +925,8 @@
             state.displayedPos[p.id] = p.position;
           }
         });
-      }
-
-      // Trigger Animated Card / Sabang / Bonus Popup
-      if (state.game.popup_seq && state.game.popup_seq !== prevPopupSeq) {
-        state.lastPopupSeq = state.game.popup_seq;
-        if (state.game.last_popup) {
-          const popupCopy = state.game.last_popup;
-          const delay = state.game.last_move ? 1450 : 120;
-          setTimeout(() => showEventPopup(popupCopy), delay);
-        }
-      }
-
-      // Trigger Tukang Parkir Ambush Banner (delayed gently after pawn finishes stepping)
-      if (state.game.last_parking_ambush && state.game.last_parking_ambush.seq !== prevParkingSeq) {
-        state.lastParkingSeq = state.game.last_parking_ambush.seq;
-        const ambushCopy = state.game.last_parking_ambush;
-        setTimeout(() => showParkingAmbushBanner(ambushCopy), 1350);
+        // Tidak ada langkah baru -> langsung tampilkan notif kas & event (misal beli/gadai/bangun/trade)
+        triggerArrivalEffects();
       }
 
       if (state.chat.length > state.lastChatCount && (!state.activityOpen || state.activeActTab !== "chat")) {
@@ -975,8 +1058,8 @@
     if (!state.diceAnimating) {
       if (g?.last_dice) {
         if (state.lastPlacedDiceSeq !== g.dice_seq) {
-          placeDieStatic($("die1"), g.last_dice[0], -25, -7, -14);
-          placeDieStatic($("die2"), g.last_dice[1], 27, 13, 18);
+          placeDieStatic($("die1"), g.last_dice[0], -30, -6);
+          placeDieStatic($("die2"), g.last_dice[1], 30, 10);
           state.lastPlacedDiceSeq = g.dice_seq;
         }
         const sum = g.last_dice[0] + g.last_dice[1];
@@ -986,8 +1069,8 @@
             : "";
         $("centerStatusPill").textContent = `🎲 ${roller ? roller + ": " : ""}${g.last_dice[0]} + ${g.last_dice[1]} = ${sum}${g.last_dice[0] === g.last_dice[1] ? " (Kembar!)" : ""}`;
       } else {
-        placeDieStatic($("die1"), 5, -25, -7, -14);
-        placeDieStatic($("die2"), 4, 27, 13, 18);
+        placeDieStatic($("die1"), 5, -30, -6);
+        placeDieStatic($("die2"), 4, 30, 10);
         $("centerStatusPill").textContent = "⛵ Sabang (Kanan Atas) 1.000k • 🎁 Bonus (Kiri Atas)";
       }
     }
@@ -2077,6 +2160,7 @@
 
   // ---------- Init ----------
   function init() {
+    preloadOnlineSfx();
     $("landingAvatar").innerHTML = chessSvg("king", 22);
     setupCodeBoxes();
     setupInteractiveCamera();

@@ -267,7 +267,7 @@ pub fn ensure_bot_runner(room_arc: Arc<Mutex<Room>>) {
             r.bot_runner_active = true;
         }
         loop {
-            tokio::time::sleep(Duration::from_millis(1450)).await;
+            tokio::time::sleep(Duration::from_millis(1900)).await;
             let mut r = room_arc.lock().await;
             if matches!(r.game.phase, TurnPhase::Lobby | TurnPhase::Finished { .. }) {
                 r.bot_runner_active = false;
