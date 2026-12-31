@@ -65,6 +65,7 @@ async fn main() {
         .route("/styles.css", get(serve_css))
         .route("/app.js", get(serve_js))
         .route("/api/info", get(serve_info))
+        .route("/api/board", get(serve_board))
         .route("/ws", get(ws_handler))
         .with_state(state);
 
@@ -117,6 +118,10 @@ async fn serve_info(State(st): State<AppState>) -> Json<ServerInfo> {
     })
 }
 
+async fn serve_board() -> Json<Vec<board::TileDef>> {
+    Json(board::build_board())
+}
+
 async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> impl IntoResponse {
     ws.on_upgrade(move |socket| handle_socket(socket, st))
 }
@@ -154,7 +159,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         };
 
         match msg {
-            ClientMsg::CreateRoom { name } => {
+            ClientMsg::CreateRoom { name, max_players } => {
                 if let Some((old_room, old_pid)) = active_room.take() {
                     let mut r = old_room.lock().await;
                     r.detach_client(old_pid, conn_id);
@@ -162,7 +167,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                 }
                 let (code, pid, token, room_arc) = state
                     .manager
-                    .create_room(name, conn_id, out_tx.clone())
+                    .create_room(name, max_players.unwrap_or(4), conn_id, out_tx.clone())
                     .await;
                 send_msg(
                     &out_tx,

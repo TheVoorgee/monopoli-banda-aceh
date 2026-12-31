@@ -139,6 +139,7 @@ pub struct GameState {
     pub board: Vec<TileDef>,
     pub tile_states: Vec<TileState>,
     pub players: Vec<Player>,
+    pub max_players: usize,
     pub host_id: usize,
     pub current_turn: usize,
     pub phase: TurnPhase,
@@ -163,7 +164,8 @@ pub struct GameState {
 }
 
 impl GameState {
-    pub fn new_lobby(host_name: String) -> Self {
+    pub fn new_lobby(host_name: String, max_players: usize) -> Self {
+        let capacity = max_players.clamp(MIN_PLAYERS, MAX_PLAYERS);
         let mut rng = rand::thread_rng();
         let mut chance = chance_cards();
         let mut community = community_chest_cards();
@@ -191,6 +193,7 @@ impl GameState {
             board: build_board(),
             tile_states: vec![TileState::default(); BOARD_SIZE],
             players: vec![host],
+            max_players: capacity,
             host_id: 0,
             current_turn: 0,
             phase: TurnPhase::Lobby,
@@ -236,8 +239,11 @@ impl GameState {
         if !matches!(self.phase, TurnPhase::Lobby) {
             return Err("Permainan sudah dimulai, tidak bisa menambah pemain baru.".into());
         }
-        if self.players.len() >= MAX_PLAYERS {
-            return Err(format!("Room sudah penuh (maksimal {MAX_PLAYERS} pemain)."));
+        if self.players.len() >= self.max_players {
+            return Err(format!(
+                "Room sudah penuh (kapasitas {} pemain).",
+                self.max_players
+            ));
         }
         let id = self.players.len();
         let (token_id, token_label, color) = TOKEN_PRESETS[id % TOKEN_PRESETS.len()];
@@ -1660,7 +1666,7 @@ mod tests {
     use crate::board::{SABANG_FERRY_TICKET, SABANG_TILE};
 
     fn setup_two_players() -> GameState {
-        let mut g = GameState::new_lobby("Rafi".into());
+        let mut g = GameState::new_lobby("Rafi".into(), 4);
         g.add_player("Dina".into(), false).unwrap();
         g.start_game(0).unwrap();
         g

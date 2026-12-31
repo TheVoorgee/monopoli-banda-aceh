@@ -25,6 +25,7 @@ pub struct ChatMessage {
 pub enum ClientMsg {
     CreateRoom {
         name: String,
+        max_players: Option<usize>,
     },
     JoinRoom {
         room_code: String,
@@ -111,8 +112,8 @@ pub struct Room {
 }
 
 impl Room {
-    pub fn new(code: String, host_name: String) -> (Self, String) {
-        let game = GameState::new_lobby(host_name);
+    pub fn new(code: String, host_name: String, max_players: usize) -> (Self, String) {
+        let game = GameState::new_lobby(host_name, max_players);
         let token = Uuid::new_v4().to_string();
         let mut tokens = HashMap::new();
         tokens.insert(token.clone(), 0);
@@ -195,6 +196,7 @@ impl RoomManager {
     pub async fn create_room(
         &self,
         host_name: String,
+        max_players: usize,
         conn_id: Uuid,
         tx: ClientTx,
     ) -> (String, usize, String, Arc<Mutex<Room>>) {
@@ -205,7 +207,7 @@ impl RoomManager {
                 break candidate;
             }
         };
-        let (mut room, token) = Room::new(code.clone(), host_name);
+        let (mut room, token) = Room::new(code.clone(), host_name, max_players);
         room.attach_client(0, conn_id, tx);
         let arc_room = Arc::new(Mutex::new(room));
         rooms.insert(code.clone(), arc_room.clone());
