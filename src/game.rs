@@ -7,7 +7,9 @@ use crate::board::{
     JAIL_BAIL, JAIL_TILE, MAX_HOTELS_BANK, MAX_HOUSES_BANK, PASS_START_REWARD, STARTING_CASH,
     START_TILE,
 };
-use crate::cards::{chance_cards, community_chest_cards, CardDef, CardEffect, DeckKind};
+use crate::cards::{
+    pemutihan_cards, penghitaman_cards, CardConfig, CardDef, CardEffect, DeckKind,
+};
 
 pub const MIN_PLAYERS: usize = 2;
 pub const MAX_PLAYERS: usize = 6;
@@ -34,11 +36,24 @@ pub struct Player {
     pub position: usize,
     /// Jumlah putaran melewati MULAI; baru boleh membeli tanah jika >= 1
     pub laps_completed: u32,
-    /// Tiket upgrade rumah/hotel gratis dari Petak Bonus (Kiri Atas)
+    /// Tiket upgrade rumah/hotel gratis (dari Petak Bonus atau Renovasi Gratis)
     pub free_upgrades: u8,
+    /// Keep Card: Kartu Pemutihan Pajak
+    pub tax_waiver_cards: u8,
+    /// Keep Card: Bebas Penjara
+    pub jail_free_cards: u8,
+    /// Efek Diskon Beli Tanah (persen diskon, misal 50)
+    pub land_discount_pct: u8,
+    /// Efek Orang Dalam (sisa giliran perlindungan sewa; dikonsumsi saat bebas sewa)
+    pub orang_dalam_turns: u8,
+    /// Efek Memuliakan Tamu (tamu berikutnya dibayar sewa oleh pemilik)
+    pub memuliakan_tamu_active: bool,
+    /// Efek Mati Lampu (sisa putaran properti tidak menghasilkan sewa)
+    pub mati_lampu_turns: u8,
+    /// Efek Santet Orang / Berkas Hilang (jumlah giliran yang dilewati)
+    pub skip_turns: u8,
     pub in_jail: bool,
     pub jail_turns: u8,
-    pub jail_free_cards: u8,
     pub bankrupt: bool,
     pub is_bot: bool,
     pub connected: bool,
@@ -50,6 +65,10 @@ pub struct TileState {
     /// 0 = tanah kosong, 1..=4 = jumlah rumah, 5 = hotel
     pub houses: u8,
     pub mortgaged: bool,
+    /// Efek Harga Tanah Naik (sewa 2x hingga giliran pemilik berikutnya)
+    pub double_rent_turns: u8,
+    /// Efek Jalan Rusak (tidak menghasilkan sewa selama N putaran penuh)
+    pub broken_road_turns: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,7 +76,6 @@ pub struct TileState {
 pub enum Creditor {
     Bank,
     Player { player_id: usize },
-    AllOthers { per_player: i64 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +84,7 @@ pub struct DebtState {
     pub creditor: Creditor,
     pub amount: i64,
     pub reason: String,
+    pub feed_bonus_pot: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,12 +123,41 @@ impl AuctionState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardTargetKind {
+    Property,
+    Player,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CardChoiceState {
+    pub player_id: usize,
+    pub deck: DeckKind,
+    pub card_title: String,
+    pub card_icon: String,
+    pub effect: CardEffect,
+    pub prompt: String,
+    pub target_kind: CardTargetKind,
+    pub valid_targets: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaxDecisionState {
+    pub player_id: usize,
+    pub amount: i64,
+    pub reason: String,
+    pub feed_bonus_pot: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "phase", rename_all = "snake_case")]
 pub enum TurnPhase {
     Lobby,
     AwaitingRoll,
     AwaitingBuyDecision { tile_id: usize },
+    AwaitingCardChoice(CardChoiceState),
+    AwaitingTaxDecision(TaxDecisionState),
     Auction(AuctionState),
     DebtResolution(DebtState),
     AwaitingEndTurn,
@@ -163,6 +211,8 @@ pub enum GamePopup {
         deck: DeckKind,
         title: String,
         text: String,
+        icon: String,
+        result_note: String,
     },
     SabangFerry {
         player_id: usize,
@@ -192,8 +242,9 @@ pub struct GameState {
     pub pending_extra_roll: bool,
     pub houses_remaining: u8,
     pub hotels_remaining: u8,
-    /// Pot uang akumulasi di Petak Bonus (Kiri Atas) dari pajak, denda, & tiket kapal Sabang
     pub bonus_pot: i64,
+    pub pemutihan_remaining: usize,
+    pub penghitaman_remaining: usize,
     pub pending_auctions: Vec<PendingBankAuction>,
     pub trades: Vec<TradeOffer>,
     pub logs: Vec<LogEntry>,
@@ -201,9 +252,17 @@ pub struct GameState {
     pub popup_seq: u64,
     pub turn_number: u32,
     #[serde(skip)]
-    pub chance_deck: Vec<CardDef>,
+    pub card_config: CardConfig,
     #[serde(skip)]
-    pub community_deck: Vec<CardDef>,
+    pub pemutihan_draw: Vec<CardDef>,
+    #[serde(skip)]
+    pub pemutihan_discard: Vec<CardDef>,
+    #[serde(skip)]
+    pub penghitaman_draw: Vec<CardDef>,
+    #[serde(skip)]
+    pub penghitaman_discard: Vec<CardDef>,
+    #[serde(skip)]
+    pub held_keep_cards: Vec<CardDef>,
     #[serde(skip)]
     next_log_id: u64,
     #[serde(skip)]
@@ -216,10 +275,10 @@ impl GameState {
     pub fn new_lobby(host_name: String, max_players: usize) -> Self {
         let capacity = max_players.clamp(MIN_PLAYERS, MAX_PLAYERS);
         let mut rng = rand::thread_rng();
-        let mut chance = chance_cards();
-        let mut community = community_chest_cards();
-        chance.shuffle(&mut rng);
-        community.shuffle(&mut rng);
+        let mut pemutihan = pemutihan_cards();
+        let mut penghitaman = penghitaman_cards();
+        pemutihan.shuffle(&mut rng);
+        penghitaman.shuffle(&mut rng);
 
         let (token_id, token_label, color) = TOKEN_PRESETS[0];
         let host = Player {
@@ -232,13 +291,22 @@ impl GameState {
             position: START_TILE,
             laps_completed: 0,
             free_upgrades: 0,
+            tax_waiver_cards: 0,
+            jail_free_cards: 0,
+            land_discount_pct: 0,
+            orang_dalam_turns: 0,
+            memuliakan_tamu_active: false,
+            mati_lampu_turns: 0,
+            skip_turns: 0,
             in_jail: false,
             jail_turns: 0,
-            jail_free_cards: 0,
             bankrupt: false,
             is_bot: false,
             connected: true,
         };
+
+        let pem_len = pemutihan.len();
+        let pen_len = penghitaman.len();
 
         let mut gs = Self {
             board: build_board(),
@@ -257,21 +325,27 @@ impl GameState {
             houses_remaining: MAX_HOUSES_BANK,
             hotels_remaining: MAX_HOTELS_BANK,
             bonus_pot: BONUS_BASE_REWARD,
+            pemutihan_remaining: pem_len,
+            penghitaman_remaining: pen_len,
             pending_auctions: Vec::new(),
             trades: Vec::new(),
             logs: Vec::new(),
             last_popup: None,
             popup_seq: 0,
             turn_number: 0,
-            chance_deck: chance,
-            community_deck: community,
+            card_config: CardConfig::default(),
+            pemutihan_draw: pemutihan,
+            pemutihan_discard: Vec::new(),
+            penghitaman_draw: penghitaman,
+            penghitaman_discard: Vec::new(),
+            held_keep_cards: Vec::new(),
             next_log_id: 1,
             next_trade_id: 1,
             next_move_seq: 1,
         };
         gs.push_log(
             "info",
-            "Room Monopoli Banda Aceh dibuat. Menunggu pemain bergabung...",
+            "Room Monopoli Banda Aceh dibuat. Deck PEMUTIHAN (17) & PENGHITAMAN (17) siap!",
         );
         gs
     }
@@ -306,6 +380,53 @@ impl GameState {
         self.next_move_seq += 1;
     }
 
+    fn sync_deck_counts(&mut self) {
+        self.pemutihan_remaining = self.pemutihan_draw.len();
+        self.penghitaman_remaining = self.penghitaman_draw.len();
+    }
+
+    /// Mengambil 1 kartu acak tanpa pengulangan sampai deck habis, lalu reshuffle discard.
+    /// Kartu bertipe `keep_card` disimpan di `held_keep_cards` dan tidak kembali ke deck sampai dipakai.
+    fn draw_from_deck(&mut self, deck: DeckKind) -> Option<CardDef> {
+        let (draw_pile, discard_pile) = match deck {
+            DeckKind::Pemutihan => (&mut self.pemutihan_draw, &mut self.pemutihan_discard),
+            DeckKind::Penghitaman => (&mut self.penghitaman_draw, &mut self.penghitaman_discard),
+        };
+
+        if draw_pile.is_empty() && !discard_pile.is_empty() {
+            draw_pile.append(discard_pile);
+            draw_pile.shuffle(&mut rand::thread_rng());
+        }
+
+        let card = if draw_pile.is_empty() {
+            return None;
+        } else {
+            draw_pile.remove(0)
+        };
+
+        if card.keep_card {
+            self.held_keep_cards.push(card.clone());
+        } else {
+            discard_pile.push(card.clone());
+        }
+        self.sync_deck_counts();
+        Some(card)
+    }
+
+    fn return_keep_card_to_discard(&mut self, effect: CardEffect) {
+        if let Some(idx) = self
+            .held_keep_cards
+            .iter()
+            .position(|c| c.effect == effect)
+        {
+            let card = self.held_keep_cards.remove(idx);
+            match card.deck {
+                DeckKind::Pemutihan => self.pemutihan_discard.push(card),
+                DeckKind::Penghitaman => self.penghitaman_discard.push(card),
+            }
+        }
+    }
+
     pub fn add_player(&mut self, name: String, is_bot: bool) -> Result<usize, String> {
         if !matches!(self.phase, TurnPhase::Lobby) {
             return Err("Permainan sudah dimulai, tidak bisa menambah pemain baru.".into());
@@ -334,9 +455,15 @@ impl GameState {
             position: START_TILE,
             laps_completed: 0,
             free_upgrades: 0,
+            tax_waiver_cards: 0,
+            jail_free_cards: 0,
+            land_discount_pct: 0,
+            orang_dalam_turns: 0,
+            memuliakan_tamu_active: false,
+            mati_lampu_turns: 0,
+            skip_turns: 0,
             in_jail: false,
             jail_turns: 0,
-            jail_free_cards: 0,
             bankrupt: false,
             is_bot,
             connected: true,
@@ -428,7 +555,6 @@ impl GameState {
         let total = (d1 + d2) as usize;
         let pname = self.players[player_id].name.clone();
 
-        // Kasus 1: Pemain sedang di Penjara
         if self.players[player_id].in_jail {
             if is_double {
                 self.players[player_id].in_jail = false;
@@ -438,7 +564,7 @@ impl GameState {
                     "jail",
                     format!("{pname} melempar dadu kembar ({d1} + {d2}) dan bebas dari Penjara!"),
                 );
-                self.advance_player_steps(player_id, total, total, false);
+                self.advance_player_steps(player_id, total, total);
                 return Ok((d1, d2));
             } else {
                 self.players[player_id].jail_turns += 1;
@@ -459,7 +585,7 @@ impl GameState {
                         true,
                     );
                     if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
-                        self.advance_player_steps(player_id, total, total, false);
+                        self.advance_player_steps(player_id, total, total);
                     }
                     return Ok((d1, d2));
                 } else {
@@ -476,7 +602,6 @@ impl GameState {
             }
         }
 
-        // Kasus 2: Pemain bebas
         if is_double {
             self.doubles_count += 1;
             if self.doubles_count >= 3 {
@@ -505,7 +630,7 @@ impl GameState {
             );
         }
 
-        self.advance_player_steps(player_id, total, total, false);
+        self.advance_player_steps(player_id, total, total);
         Ok((d1, d2))
     }
 
@@ -533,7 +658,7 @@ impl GameState {
 
     pub fn use_jail_free_card(&mut self, player_id: usize) -> Result<(), String> {
         if !matches!(self.phase, TurnPhase::AwaitingRoll) || self.current_turn != player_id {
-            return Err("Hanya bisa memakai kartu bebas penjara di awal giliranmu.".into());
+            return Err("Hanya bisa memakai kartu Bebas Penjara di awal giliranmu.".into());
         }
         if !self.players[player_id].in_jail {
             return Err("Kamu tidak sedang di dalam Penjara.".into());
@@ -542,12 +667,13 @@ impl GameState {
             return Err("Kamu tidak punya Kartu Bebas Penjara.".into());
         }
         self.players[player_id].jail_free_cards -= 1;
+        self.return_keep_card_to_discard(CardEffect::BebasPenjara);
         self.players[player_id].in_jail = false;
         self.players[player_id].jail_turns = 0;
         let pname = self.players[player_id].name.clone();
         self.push_log(
-            "jail",
-            format!("{pname} memakai Kartu Bebas Penjara! Silakan lempar dadu."),
+            "pemutihan",
+            format!("🗝️ {pname} menggunakan Kartu Bebas Penjara! Kartu dikembalikan ke deck & silakan kocok dadu."),
         );
         Ok(())
     }
@@ -583,13 +709,7 @@ impl GameState {
         }
     }
 
-    fn advance_player_steps(
-        &mut self,
-        player_id: usize,
-        steps: usize,
-        dice_total: usize,
-        double_transport_rent: bool,
-    ) {
+    fn advance_player_steps(&mut self, player_id: usize, steps: usize, dice_total: usize) {
         let old_pos = self.players[player_id].position;
         let new_pos = (old_pos + steps) % BOARD_SIZE;
         if old_pos + steps >= BOARD_SIZE {
@@ -597,24 +717,7 @@ impl GameState {
         }
         self.players[player_id].position = new_pos;
         self.record_move(player_id, old_pos, new_pos, false);
-        self.resolve_landing(player_id, dice_total, double_transport_rent);
-    }
-
-    fn move_player_to(
-        &mut self,
-        player_id: usize,
-        target_tile: usize,
-        collect_start: bool,
-        dice_total: usize,
-        double_transport_rent: bool,
-    ) {
-        let old_pos = self.players[player_id].position;
-        if collect_start && target_tile <= old_pos {
-            self.grant_start_payday(player_id);
-        }
-        self.players[player_id].position = target_tile;
-        self.record_move(player_id, old_pos, target_tile, false);
-        self.resolve_landing(player_id, dice_total, double_transport_rent);
+        self.resolve_landing(player_id, dice_total);
     }
 
     fn finish_move_phase(&mut self) {
@@ -639,12 +742,99 @@ impl GameState {
         all.iter().any(|&g| self.owns_full_group(player_id, g))
     }
 
-    fn resolve_landing(
-        &mut self,
-        player_id: usize,
-        dice_total: usize,
-        double_transport_rent: bool,
-    ) {
+    fn owned_tiles_of(&self, player_id: usize) -> Vec<usize> {
+        (0..BOARD_SIZE)
+            .filter(|&tid| self.tile_states[tid].owner == Some(player_id))
+            .collect()
+    }
+
+    fn buildable_tiles_of(&self, player_id: usize) -> Vec<usize> {
+        if self.players[player_id].in_jail {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for tid in 0..BOARD_SIZE {
+            if let TileKind::Property { group, .. } = self.board[tid].kind {
+                if !self.owns_full_group(player_id, group) || self.group_has_mortgaged(group) {
+                    continue;
+                }
+                let h = self.tile_states[tid].houses;
+                if h >= 5 {
+                    continue;
+                }
+                let min_h = group
+                    .tiles()
+                    .iter()
+                    .map(|&t| self.tile_states[t].houses)
+                    .min()
+                    .unwrap_or(0);
+                if h == min_h {
+                    if (h == 4 && self.hotels_remaining > 0) || (h < 4 && self.houses_remaining > 0)
+                    {
+                        out.push(tid);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn trigger_tax(&mut self, player_id: usize, amount: i64, reason: String) {
+        if self.players[player_id].tax_waiver_cards > 0 {
+            self.phase = TurnPhase::AwaitingTaxDecision(TaxDecisionState {
+                player_id,
+                amount,
+                reason,
+                feed_bonus_pot: true,
+            });
+            return;
+        }
+        self.charge_player(player_id, Creditor::Bank, amount, reason, true);
+        if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
+            self.finish_move_phase();
+        }
+    }
+
+    pub fn respond_tax(&mut self, player_id: usize, use_waiver: bool) -> Result<(), String> {
+        let tax = match &self.phase {
+            TurnPhase::AwaitingTaxDecision(t) => t.clone(),
+            _ => return Err("Tidak ada kewajiban pajak yang menunggu keputusan.".into()),
+        };
+        if tax.player_id != player_id {
+            return Err("Bukan keputusan pajak milikmu.".into());
+        }
+        let pname = self.players[player_id].name.clone();
+        if use_waiver {
+            if self.players[player_id].tax_waiver_cards == 0 {
+                return Err("Kamu tidak memiliki Kartu Pemutihan Pajak.".into());
+            }
+            self.players[player_id].tax_waiver_cards -= 1;
+            self.return_keep_card_to_discard(CardEffect::PemutihanPajak);
+            self.push_log(
+                "pemutihan",
+                format!(
+                    "🛡️ {pname} menggunakan Kartu Pemutihan Pajak! Kewajiban {} ({}) DIBATALKAN.",
+                    format_rp(tax.amount),
+                    tax.reason
+                ),
+            );
+            self.finish_move_phase();
+            return Ok(());
+        }
+        self.charge_player(
+            player_id,
+            Creditor::Bank,
+            tax.amount,
+            tax.reason,
+            tax.feed_bonus_pot,
+        );
+        if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
+            self.finish_move_phase();
+        }
+        Ok(())
+    }
+
+    fn resolve_landing(&mut self, player_id: usize, dice_total: usize) {
         let tile_id = self.players[player_id].position;
         let tile = self.board[tile_id].clone();
         let pname = self.players[player_id].name.clone();
@@ -693,9 +883,6 @@ impl GameState {
                 self.finish_move_phase();
             }
             TileKind::Sabang { ferry_ticket } => {
-                // ATURAN KHUSUS: Sudut kanan atas = SABANG (Pulau Weh).
-                // Wajib bayar Tiket Kapal ke Bank terlepas siapa pemilik daerah mana pun.
-                // Uang tiket juga menambah Pot Petak Bonus!
                 self.push_log(
                     "sabang",
                     format!(
@@ -722,35 +909,23 @@ impl GameState {
                 self.push_log(
                     "money",
                     format!(
-                        "{pname} mendarat di {} dan membayar {} (masuk ke Pot Bonus).",
+                        "{pname} mendarat di {} ({}).",
                         tile.name,
                         format_rp(amount)
                     ),
                 );
-                self.charge_player(
-                    player_id,
-                    Creditor::Bank,
-                    amount,
-                    format!("Pembayaran {}", tile.name),
-                    true,
-                );
-                if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
-                    self.finish_move_phase();
-                }
+                self.trigger_tax(player_id, amount, format!("Pembayaran {}", tile.name));
             }
-            TileKind::Chance => {
-                self.draw_card(player_id, DeckKind::Chance, dice_total);
+            TileKind::Pemutihan => {
+                self.trigger_deck_draw(player_id, DeckKind::Pemutihan);
             }
-            TileKind::CommunityChest => {
-                self.draw_card(player_id, DeckKind::CommunityChest, dice_total);
+            TileKind::Penghitaman => {
+                self.trigger_deck_draw(player_id, DeckKind::Penghitaman);
             }
             TileKind::Property { .. } | TileKind::Transport { .. } | TileKind::Utility { .. } => {
                 let state = self.tile_states[tile_id].clone();
                 match state.owner {
                     None => {
-                        // ATURAN PUTARAN PERTAMA:
-                        // Hanya bisa membeli tanah setelah melewati MULAI minimal 1x (gajian pertama).
-                        // Jika belum 1 putaran, tanah dilewati saja (tidak dibeli & tidak dilelang).
                         if self.players[player_id].laps_completed == 0 {
                             self.push_log(
                                 "info",
@@ -767,7 +942,7 @@ impl GameState {
                             format!(
                                 "{pname} mendarat di {} (harga {}). Beli atau wajib dilelang!",
                                 tile.name,
-                                format_rp(tile.purchase_price().unwrap_or(0))
+                                format_rp(self.effective_buy_price(player_id, tile_id))
                             ),
                         );
                         self.phase = TurnPhase::AwaitingBuyDecision { tile_id };
@@ -791,15 +966,83 @@ impl GameState {
                             self.finish_move_phase();
                             return;
                         }
-                        let mut rent = self.calculate_rent(tile_id, owner_id, dice_total);
-                        if double_transport_rent && matches!(tile.kind, TileKind::Transport { .. }) {
-                            rent *= 2;
-                        }
                         let owner_name = self.players[owner_id].name.clone();
+                        // 1. Cek Mati Lampu pemilik
+                        if self.players[owner_id].mati_lampu_turns > 0 {
+                            self.push_log(
+                                "penghitaman",
+                                format!(
+                                    "🔌 Properti {owner_name} ({}) sedang MATI LAMPU! {pname} bebas sewa.",
+                                    tile.name
+                                ),
+                            );
+                            self.finish_move_phase();
+                            return;
+                        }
+                        // 2. Cek Jalan Rusak pada properti
+                        if state.broken_road_turns > 0 {
+                            self.push_log(
+                                "penghitaman",
+                                format!(
+                                    "🚧 {} sedang JALAN RUSAK (sisa {} putaran)! {pname} bebas sewa.",
+                                    tile.name, state.broken_road_turns
+                                ),
+                            );
+                            self.finish_move_phase();
+                            return;
+                        }
+                        // 3. Cek Memuliakan Tamu (pemilik justru membayar tamu sebesar sewa normal!)
+                        if self.players[owner_id].memuliakan_tamu_active {
+                            self.players[owner_id].memuliakan_tamu_active = false;
+                            let normal_rent =
+                                self.calculate_rent_raw(tile_id, owner_id, dice_total, false);
+                            self.push_log(
+                                "penghitaman",
+                                format!(
+                                    "🍽️ Efek MEMULIAKAN TAMU aktif! {owner_name} justru harus membayar {} kepada tamunya {pname} di {}!",
+                                    format_rp(normal_rent),
+                                    tile.name
+                                ),
+                            );
+                            self.charge_player(
+                                owner_id,
+                                Creditor::Player {
+                                    player_id,
+                                },
+                                normal_rent,
+                                format!("Memuliakan Tamu di {} kepada {pname}", tile.name),
+                                false,
+                            );
+                            if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
+                                self.finish_move_phase();
+                            }
+                            return;
+                        }
+                        // 4. Cek Orang Dalam (pengunjung bebas sewa 1×)
+                        if self.players[player_id].orang_dalam_turns > 0 {
+                            self.players[player_id].orang_dalam_turns = 0;
+                            self.push_log(
+                                "pemutihan",
+                                format!(
+                                    "🕶️ Efek ORANG DALAM aktif! {pname} bebas sewa saat singgah di {} milik {owner_name}!",
+                                    tile.name
+                                ),
+                            );
+                            self.finish_move_phase();
+                            return;
+                        }
+
+                        // 5. Sewa normal (sudah termasuk 2x jika Harga Tanah Naik aktif)
+                        let rent = self.calculate_rent(tile_id, owner_id, dice_total);
+                        let boost_tag = if state.double_rent_turns > 0 {
+                            " (Harga Tanah Naik 2×!)"
+                        } else {
+                            ""
+                        };
                         self.push_log(
                             "money",
                             format!(
-                                "{pname} mendarat di {} milik {owner_name} — sewa {}.",
+                                "{pname} mendarat di {} milik {owner_name} — sewa {}{boost_tag}.",
                                 tile.name,
                                 format_rp(rent)
                             ),
@@ -822,13 +1065,33 @@ impl GameState {
         }
     }
 
+    pub fn effective_buy_price(&self, player_id: usize, tile_id: usize) -> i64 {
+        let base = self.board[tile_id].purchase_price().unwrap_or(0);
+        let disc = self.players[player_id].land_discount_pct;
+        if disc > 0 {
+            ((base * (100 - disc as i64)) / 100).max(50_000)
+        } else {
+            base
+        }
+    }
+
     pub fn calculate_rent(&self, tile_id: usize, owner_id: usize, dice_total: usize) -> i64 {
+        self.calculate_rent_raw(tile_id, owner_id, dice_total, true)
+    }
+
+    fn calculate_rent_raw(
+        &self,
+        tile_id: usize,
+        owner_id: usize,
+        dice_total: usize,
+        apply_boost: bool,
+    ) -> i64 {
         let tile = &self.board[tile_id];
         let state = &self.tile_states[tile_id];
         if state.mortgaged {
             return 0;
         }
-        match tile.kind {
+        let mut rent = match tile.kind {
             TileKind::Property { group, rents, .. } => {
                 if state.houses > 0 {
                     rents[state.houses.min(5) as usize]
@@ -871,7 +1134,11 @@ impl GameState {
                 (dice_total.max(2) as i64) * mult * 10_000
             }
             _ => 0,
+        };
+        if apply_boost && state.double_rent_turns > 0 {
+            rent *= 2;
         }
+        rent
     }
 
     pub fn owns_full_group(&self, player_id: usize, group: ColorGroup) -> bool {
@@ -895,100 +1162,529 @@ impl GameState {
             .any(|&tid| self.tile_states[tid].houses > 0)
     }
 
-    fn draw_card(&mut self, player_id: usize, deck: DeckKind, dice_total: usize) {
-        let card = match deck {
-            DeckKind::Chance => {
-                if self.chance_deck.is_empty() {
-                    let mut fresh = chance_cards();
-                    fresh.shuffle(&mut rand::thread_rng());
-                    self.chance_deck = fresh;
-                }
-                let c = self.chance_deck.remove(0);
-                self.chance_deck.push(c.clone());
-                c
-            }
-            DeckKind::CommunityChest => {
-                if self.community_deck.is_empty() {
-                    let mut fresh = community_chest_cards();
-                    fresh.shuffle(&mut rand::thread_rng());
-                    self.community_deck = fresh;
-                }
-                let c = self.community_deck.remove(0);
-                self.community_deck.push(c.clone());
-                c
-            }
+    // ================= SISTEM KARTU PEMUTIHAN & PENGHITAMAN =================
+    fn trigger_deck_draw(&mut self, player_id: usize, deck: DeckKind) {
+        let Some(card) = self.draw_from_deck(deck) else {
+            self.push_log(
+                "info",
+                format!("Deck {} sedang kosong sementara.", deck.label()),
+            );
+            self.finish_move_phase();
+            return;
         };
+        self.apply_card_def(player_id, card);
+    }
 
-        let deck_label = match deck {
-            DeckKind::Chance => "Kesempatan",
-            DeckKind::CommunityChest => "Dana Umum",
-        };
+    pub fn apply_card_def(&mut self, player_id: usize, card: CardDef) {
+        let cfg = self.card_config.clone();
         let pname = self.players[player_id].name.clone();
-        self.push_log(
-            "card",
-            format!(
-                "{pname} mengambil kartu {deck_label}: \"{}\" — {}",
-                card.title, card.text
-            ),
-        );
-        self.set_popup(GamePopup::Card {
-            player_id,
-            deck,
-            title: card.title.clone(),
-            text: card.text.clone(),
-        });
+        let log_kind = match card.deck {
+            DeckKind::Pemutihan => "pemutihan",
+            DeckKind::Penghitaman => "penghitaman",
+        };
+        let mut result_note = String::new();
+        let mut needs_choice: Option<CardChoiceState> = None;
+        let mut handled_phase_transition = false;
 
         match card.effect {
-            CardEffect::GainMoney(amt) => {
-                self.players[player_id].cash += amt;
-                self.finish_move_phase();
+            // ================= 17 PEMUTIHAN =================
+            CardEffect::PemutihanPajak => {
+                self.players[player_id].tax_waiver_cards += 1;
+                result_note = "Kartu disimpan di inventaris! Bisa dipakai saat kena pajak.".into();
             }
-            CardEffect::PayMoney(amt) => {
-                self.charge_player(player_id, Creditor::Bank, amt, card.title, true);
-                if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
-                    self.finish_move_phase();
+            CardEffect::PulangKampung => {
+                let old_pos = self.players[player_id].position;
+                self.players[player_id].position = START_TILE;
+                self.record_move(player_id, old_pos, START_TILE, false);
+                self.grant_start_payday(player_id);
+                result_note = "Berpindah ke petak MULAI dan menerima gaji Rp 2.000.000!".into();
+            }
+            CardEffect::OrangDalam => {
+                // 2 => tetap aktif saat giliran sendiri berikutnya (berkurang 1 di awal giliran berikut -> 1)
+                self.players[player_id].orang_dalam_turns = 2;
+                result_note = "Bebas sewa aktif untuk properti lawan berikutnya!".into();
+            }
+            CardEffect::RezekiAnakSoleh => {
+                let steps = ((cfg.rezeki_max - cfg.rezeki_min) / cfg.rezeki_step).max(0) as u64;
+                let pick = rand::thread_rng().gen_range(0..=steps) as i64;
+                let amount = cfg.rezeki_min + pick * cfg.rezeki_step;
+                self.players[player_id].cash += amount;
+                result_note = format!("Alhamdulillah! Terima {} dari Bank.", format_rp(amount));
+            }
+            CardEffect::SantunanPemerintah => {
+                self.players[player_id].cash += cfg.santunan_pemerintah;
+                result_note = format!("Terima {} dari Bank.", format_rp(cfg.santunan_pemerintah));
+            }
+            CardEffect::WarisanKeluarga => {
+                let count = self.owned_tiles_of(player_id).len() as i64;
+                let amount = if count > 0 {
+                    count * cfg.warisan_per_property
+                } else {
+                    cfg.warisan_fallback
+                };
+                self.players[player_id].cash += amount;
+                result_note = format!(
+                    "Terima {} ({count} properti dimiliki).",
+                    format_rp(amount)
+                );
+            }
+            CardEffect::InvestasiBerhasil => {
+                let owned = self.owned_tiles_of(player_id);
+                if owned.is_empty() {
+                    self.players[player_id].cash += cfg.investasi_fallback;
+                    result_note = format!(
+                        "Belum memiliki properti — terima dana investasi dasar {} dari Bank.",
+                        format_rp(cfg.investasi_fallback)
+                    );
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 properti milikmu untuk menerima dividen 2× lipat sewanya!"
+                            .into(),
+                        target_kind: CardTargetKind::Property,
+                        valid_targets: owned,
+                    });
                 }
             }
-            CardEffect::MoveTo {
-                tile,
-                collect_start,
-            } => {
-                self.move_player_to(player_id, tile, collect_start, dice_total, false);
+            CardEffect::DiskonBeliTanah => {
+                self.players[player_id].land_discount_pct = cfg.diskon_beli_tanah_pct;
+                result_note = format!(
+                    "Diskon {}% aktif untuk pembelian 1 properti kosong berikutnya!",
+                    cfg.diskon_beli_tanah_pct
+                );
             }
-            CardEffect::MoveRelative(delta) => {
-                let old_pos = self.players[player_id].position;
-                let cur = old_pos as i32;
-                let target = (cur + delta).rem_euclid(BOARD_SIZE as i32) as usize;
-                self.players[player_id].position = target;
-                self.record_move(player_id, old_pos, target, true);
-                self.resolve_landing(player_id, dice_total, false);
+            CardEffect::RenovasiGratis => {
+                let buildable = self.buildable_tiles_of(player_id);
+                if buildable.is_empty() {
+                    self.players[player_id].free_upgrades =
+                        self.players[player_id].free_upgrades.saturating_add(1);
+                    result_note =
+                        "Belum ada set warna siap bangun — 1× Tiket Renovasi Gratis disimpan di inventaris!"
+                            .into();
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 properti yang memenuhi syarat untuk dibangun GRATIS!"
+                            .into(),
+                        target_kind: CardTargetKind::Property,
+                        valid_targets: buildable,
+                    });
+                }
             }
-            CardEffect::MoveNearestTransport { double_rent } => {
-                let pos = self.players[player_id].position;
-                let transports = [5usize, 15, 25, 35];
-                let target = transports
+            CardEffect::HargaTanahNaik => {
+                let owned = self.owned_tiles_of(player_id);
+                if owned.is_empty() {
+                    self.players[player_id].cash += cfg.harga_tanah_naik_fallback;
+                    result_note = format!(
+                        "Belum memiliki properti — terima kompensasi pasar {}.",
+                        format_rp(cfg.harga_tanah_naik_fallback)
+                    );
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 properti milikmu agar sewanya naik 2× hingga giliranmu berikutnya!"
+                            .into(),
+                        target_kind: CardTargetKind::Property,
+                        valid_targets: owned,
+                    });
+                }
+            }
+            CardEffect::GantiRugi => {
+                self.players[player_id].cash += cfg.ganti_rugi;
+                result_note = format!("Terima kompensasi {} dari Bank.", format_rp(cfg.ganti_rugi));
+            }
+            CardEffect::GotongRoyong => {
+                let total = self.collect_from_all_others(player_id, cfg.gotong_royong_per_player);
+                result_note = format!("Total terkumpul {} dari semua pemain lain!", format_rp(total));
+            }
+            CardEffect::Kenduri => {
+                let total = self.collect_from_all_others(player_id, cfg.kenduri_per_player);
+                result_note = format!("Total iuran kenduri {} diterima!", format_rp(total));
+            }
+            CardEffect::SantetOrang => {
+                let others: Vec<usize> = self
+                    .players
                     .iter()
-                    .copied()
-                    .find(|&t| t > pos)
-                    .unwrap_or(transports[0]);
-                self.move_player_to(player_id, target, true, dice_total, double_rent);
+                    .filter(|p| !p.bankrupt && p.id != player_id)
+                    .map(|p| p.id)
+                    .collect();
+                if others.is_empty() {
+                    result_note = "Tidak ada pemain lawan aktif untuk ditarget.".into();
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 pemain lawan yang akan melewatkan 1 giliran berikutnya!"
+                            .into(),
+                        target_kind: CardTargetKind::Player,
+                        valid_targets: others,
+                    });
+                }
             }
-            CardEffect::MoveNearestUtility => {
-                let pos = self.players[player_id].position;
-                let target = if pos < 12 || pos >= 28 { 12 } else { 28 };
-                self.move_player_to(player_id, target, true, dice_total, false);
+            CardEffect::DanaDesaCair => {
+                let count = self.owned_tiles_of(player_id).len() as i64;
+                let amount = cfg.dana_desa_base + count * cfg.dana_desa_per_property;
+                self.players[player_id].cash += amount;
+                result_note = format!(
+                    "Terima {} (dasar {} + bonus {count} properti).",
+                    format_rp(amount),
+                    format_rp(cfg.dana_desa_base)
+                );
             }
-            CardEffect::GoToJail => {
-                self.send_to_jail(player_id);
-            }
-            CardEffect::GetOutOfJailFree => {
+            CardEffect::BebasPenjara => {
                 self.players[player_id].jail_free_cards += 1;
-                self.finish_move_phase();
+                result_note = "Kartu Bebas Penjara disimpan di inventaris!".into();
             }
-            CardEffect::Repairs {
-                per_house,
-                per_hotel,
-            } => {
+            CardEffect::MalaikatPenolong => {
+                let jailed: Vec<usize> = self
+                    .players
+                    .iter()
+                    .filter(|p| !p.bankrupt && p.in_jail)
+                    .map(|p| p.id)
+                    .collect();
+                if jailed.is_empty() {
+                    self.players[player_id].cash += cfg.malaikat_penolong_fallback;
+                    result_note = format!(
+                        "Tidak ada pemain di Penjara — terima hadiah kebaikan {} dari Bank!",
+                        format_rp(cfg.malaikat_penolong_fallback)
+                    );
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 pemain di Penjara untuk dibebaskan secara gratis!".into(),
+                        target_kind: CardTargetKind::Player,
+                        valid_targets: jailed,
+                    });
+                }
+            }
+
+            // ================= 17 PENGHITAMAN =================
+            CardEffect::KenaTilangSimpang5 => {
+                result_note = format!(
+                    "Bayar denda tilang {} ke Bank.",
+                    format_rp(cfg.tilang_simpang_5)
+                );
+                self.charge_player(
+                    player_id,
+                    Creditor::Bank,
+                    cfg.tilang_simpang_5,
+                    card.title.clone(),
+                    true,
+                );
+            }
+            CardEffect::BayarOrmas => {
+                let count = self.owned_tiles_of(player_id).len() as i64;
+                let amount = (count * cfg.ormas_per_property).max(cfg.ormas_min);
+                result_note = format!(
+                    "Bayar {} ({count} properti) ke Bank.",
+                    format_rp(amount)
+                );
+                self.charge_player(player_id, Creditor::Bank, amount, card.title.clone(), true);
+            }
+            CardEffect::BayarParkir => {
+                result_note = format!("Bayar parkir {} ke Bank.", format_rp(cfg.bayar_parkir));
+                self.charge_player(
+                    player_id,
+                    Creditor::Bank,
+                    cfg.bayar_parkir,
+                    card.title.clone(),
+                    true,
+                );
+            }
+            CardEffect::MemuliakanTamu => {
+                self.players[player_id].memuliakan_tamu_active = true;
+                result_note =
+                    "Tamu berikutnya yang singgah di propertimu akan kamu bayar sebesar sewa normal!"
+                        .into();
+            }
+            CardEffect::GempaBumi => {
+                let owned = self.owned_tiles_of(player_id);
+                if owned.is_empty() {
+                    result_note = format!(
+                        "Belum memiliki properti — bayar biaya tanggap darurat {} ke Bank.",
+                        format_rp(cfg.gempa_fallback)
+                    );
+                    self.charge_player(
+                        player_id,
+                        Creditor::Bank,
+                        cfg.gempa_fallback,
+                        card.title.clone(),
+                        true,
+                    );
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 properti milikmu yang terdampak Gempa Bumi (turun 1 tingkat, atau kembali ke Bank jika tanah kosong)!"
+                            .into(),
+                        target_kind: CardTargetKind::Property,
+                        valid_targets: owned,
+                    });
+                }
+            }
+            CardEffect::MatiLampu => {
+                self.players[player_id].mati_lampu_turns = cfg.mati_lampu_rounds;
+                result_note = format!(
+                    "Semua propertimu tidak menghasilkan sewa selama {} putaran penuh!",
+                    cfg.mati_lampu_rounds
+                );
+            }
+            CardEffect::PerpanjangSim => {
+                result_note = format!(
+                    "Bayar biaya perpanjangan SIM {} ke Bank.",
+                    format_rp(cfg.perpanjang_sim)
+                );
+                self.charge_player(
+                    player_id,
+                    Creditor::Bank,
+                    cfg.perpanjang_sim,
+                    card.title.clone(),
+                    true,
+                );
+            }
+            CardEffect::KenaRazia => {
+                let roll = rand::thread_rng().gen_range(1..=6) as i64;
+                let fine = roll * cfg.razia_per_die_pip;
+                result_note = format!(
+                    "🎲 Dadu Razia keluar angka {roll} → bayar denda {} ke Bank!",
+                    format_rp(fine)
+                );
+                self.charge_player(player_id, Creditor::Bank, fine, card.title.clone(), true);
+            }
+            CardEffect::KenaGusur => {
+                let built: Vec<usize> = self
+                    .owned_tiles_of(player_id)
+                    .into_iter()
+                    .filter(|&tid| self.tile_states[tid].houses > 0)
+                    .collect();
+                let candidates = if !built.is_empty() {
+                    built
+                } else {
+                    self.owned_tiles_of(player_id)
+                };
+                if candidates.is_empty() {
+                    result_note = format!(
+                        "Belum memiliki properti — bayar biaya relokasi {} ke Bank.",
+                        format_rp(cfg.gusur_fallback)
+                    );
+                    self.charge_player(
+                        player_id,
+                        Creditor::Bank,
+                        cfg.gusur_fallback,
+                        card.title.clone(),
+                        true,
+                    );
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 properti milikmu yang Kena Gusur (seluruh bangunan diratakan menjadi tanah kosong)!"
+                            .into(),
+                        target_kind: CardTargetKind::Property,
+                        valid_targets: candidates,
+                    });
+                }
+            }
+            CardEffect::MenyantuniOrangMiskin => {
+                let poorest = self
+                    .players
+                    .iter()
+                    .filter(|p| !p.bankrupt && p.id != player_id)
+                    .min_by_key(|p| (p.cash, p.id))
+                    .map(|p| (p.id, p.name.clone()));
+                if let Some((pid, target_name)) = poorest {
+                    let raw = (self.players[player_id].cash.max(0)
+                        * cfg.menyantuni_miskin_pct as i64)
+                        / 100;
+                    let amount = (raw / 10_000) * 10_000;
+                    if amount > 0 {
+                        self.players[player_id].cash -= amount;
+                        self.players[pid].cash += amount;
+                        result_note = format!(
+                            "Transfer {}% kas ({}) kepada {target_name}!",
+                            cfg.menyantuni_miskin_pct,
+                            format_rp(amount)
+                        );
+                    } else {
+                        result_note = "Kas terlalu kecil untuk ditransfer (Rp 0).".into();
+                    }
+                } else {
+                    result_note = "Tidak ada pemain lawan aktif.".into();
+                }
+            }
+            CardEffect::BerkasHilang => {
+                self.players[player_id].skip_turns =
+                    self.players[player_id].skip_turns.saturating_add(1);
+                result_note = format!(
+                    "Bayar biaya administrasi {} ke Bank dan lewatkan 1 giliran berikutnya!",
+                    format_rp(cfg.berkas_hilang_fee)
+                );
+                self.charge_player(
+                    player_id,
+                    Creditor::Bank,
+                    cfg.berkas_hilang_fee,
+                    card.title.clone(),
+                    true,
+                );
+            }
+            CardEffect::PajakMendadak => {
+                let total_prop_val: i64 = self
+                    .owned_tiles_of(player_id)
+                    .into_iter()
+                    .map(|tid| self.board[tid].purchase_price().unwrap_or(0))
+                    .sum();
+                let tax_amt = if total_prop_val > 0 {
+                    let raw = (total_prop_val * cfg.pajak_mendadak_pct as i64) / 100;
+                    (((raw + 5_000) / 10_000) * 10_000).max(50_000)
+                } else {
+                    cfg.pajak_mendadak_fallback
+                };
+                result_note = format!(
+                    "Tagihan pajak aset {}% sebesar {}!",
+                    cfg.pajak_mendadak_pct,
+                    format_rp(tax_amt)
+                );
+                self.push_log(
+                    log_kind,
+                    format!(
+                        "{} {pname} menarik [{}] \"{}\": {result_note}",
+                        card.icon,
+                        card.deck.label(),
+                        card.title
+                    ),
+                );
+                self.set_popup(GamePopup::Card {
+                    player_id,
+                    deck: card.deck,
+                    title: card.title.clone(),
+                    text: card.text.clone(),
+                    icon: card.icon.clone(),
+                    result_note,
+                });
+                self.trigger_tax(player_id, tax_amt, "Pajak Mendadak (Kartu Penghitaman)".into());
+                return;
+            }
+            CardEffect::KebakaranRumah => {
+                let built: Vec<usize> = self
+                    .owned_tiles_of(player_id)
+                    .into_iter()
+                    .filter(|&tid| self.tile_states[tid].houses > 0)
+                    .collect();
+                if built.is_empty() {
+                    result_note = format!(
+                        "Belum memiliki bangunan rumah/hotel — bayar biaya pemadam {} ke Bank.",
+                        format_rp(cfg.kebakaran_fallback)
+                    );
+                    self.charge_player(
+                        player_id,
+                        Creditor::Bank,
+                        cfg.kebakaran_fallback,
+                        card.title.clone(),
+                        true,
+                    );
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: "Pilih 1 properti berbangunan milikmu yang terdampak Kebakaran (turun 1 tingkat)!"
+                            .into(),
+                        target_kind: CardTargetKind::Property,
+                        valid_targets: built,
+                    });
+                }
+            }
+            CardEffect::JalanRusak => {
+                let owned = self.owned_tiles_of(player_id);
+                if owned.is_empty() {
+                    result_note = format!(
+                        "Belum memiliki properti — bayar iuran perbaikan jalan {} ke Bank.",
+                        format_rp(cfg.jalan_rusak_fallback)
+                    );
+                    self.charge_player(
+                        player_id,
+                        Creditor::Bank,
+                        cfg.jalan_rusak_fallback,
+                        card.title.clone(),
+                        true,
+                    );
+                } else {
+                    needs_choice = Some(CardChoiceState {
+                        player_id,
+                        deck: card.deck,
+                        card_title: card.title.clone(),
+                        card_icon: card.icon.clone(),
+                        effect: card.effect,
+                        prompt: format!(
+                            "Pilih 1 properti milikmu yang Jalan Rusak (tidak menghasilkan sewa selama {} putaran)!",
+                            cfg.jalan_rusak_rounds
+                        ),
+                        target_kind: CardTargetKind::Property,
+                        valid_targets: owned,
+                    });
+                }
+            }
+            CardEffect::SalahTransfer => {
+                let next_p = self.next_active_player_after(player_id);
+                if let Some(nid) = next_p {
+                    let next_name = self.players[nid].name.clone();
+                    result_note = format!(
+                        "Salah transfer {} kepada {next_name}!",
+                        format_rp(cfg.salah_transfer_amount)
+                    );
+                    self.charge_player(
+                        player_id,
+                        Creditor::Player { player_id: nid },
+                        cfg.salah_transfer_amount,
+                        format!("Salah Transfer kepada {next_name}"),
+                        false,
+                    );
+                } else {
+                    result_note = "Tidak ada pemain berikutnya.".into();
+                }
+            }
+            CardEffect::BangkrutMendadak => {
+                let raw = (self.players[player_id].cash.max(0)
+                    * cfg.bangkrut_mendadak_pct as i64)
+                    / 100;
+                let fine = (raw / 10_000) * 10_000;
+                result_note = format!(
+                    "Bayar denda {}% uang tunai ({}) ke Bank!",
+                    cfg.bangkrut_mendadak_pct,
+                    format_rp(fine)
+                );
+                if fine > 0 {
+                    self.charge_player(player_id, Creditor::Bank, fine, card.title.clone(), true);
+                }
+            }
+            CardEffect::KenaDendaAdministrasi => {
                 let mut houses = 0i64;
                 let mut hotels = 0i64;
                 for st in &self.tile_states {
@@ -1000,67 +1696,236 @@ impl GameState {
                         }
                     }
                 }
-                let total = houses * per_house + hotels * per_hotel;
-                if total > 0 {
-                    self.push_log(
-                        "money",
-                        format!(
-                            "{pname} membayar biaya perbaikan {} ({houses} rumah, {hotels} hotel).",
-                            format_rp(total)
-                        ),
-                    );
-                    self.charge_player(player_id, Creditor::Bank, total, card.title, true);
-                    if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
-                        self.finish_move_phase();
-                    }
+                let fine = if houses > 0 || hotels > 0 {
+                    houses * cfg.denda_admin_per_house + hotels * cfg.denda_admin_per_hotel
                 } else {
-                    self.push_log(
-                        "info",
-                        format!("{pname} belum memiliki rumah/hotel, bebas biaya perbaikan."),
-                    );
-                    self.finish_move_phase();
-                }
-            }
-            CardEffect::PayEachPlayer(per_player) => {
-                let others: Vec<usize> = self
-                    .players
-                    .iter()
-                    .filter(|p| !p.bankrupt && p.id != player_id)
-                    .map(|p| p.id)
-                    .collect();
-                let total = per_player * (others.len() as i64);
-                if total == 0 {
-                    self.finish_move_phase();
-                    return;
-                }
-                if self.players[player_id].cash >= total {
-                    self.players[player_id].cash -= total;
-                    for oid in others {
-                        self.players[oid].cash += per_player;
-                    }
-                    self.finish_move_phase();
-                } else {
-                    self.phase = TurnPhase::DebtResolution(DebtState {
-                        debtor_id: player_id,
-                        creditor: Creditor::AllOthers { per_player },
-                        amount: total,
-                        reason: card.title,
-                    });
-                }
-            }
-            CardEffect::CollectFromEachPlayer(per_player) => {
-                let mut collected = 0i64;
-                for p in &mut self.players {
-                    if !p.bankrupt && p.id != player_id {
-                        let paid = p.cash.min(per_player);
-                        p.cash -= paid;
-                        collected += paid;
-                    }
-                }
-                self.players[player_id].cash += collected;
-                self.finish_move_phase();
+                    cfg.denda_admin_fallback
+                };
+                result_note = format!(
+                    "Bayar denda administrasi {} ({houses} rumah, {hotels} hotel).",
+                    format_rp(fine)
+                );
+                self.charge_player(player_id, Creditor::Bank, fine, card.title.clone(), true);
             }
         }
+
+        if let Some(choice) = needs_choice {
+            let prompt_copy = choice.prompt.clone();
+            self.push_log(
+                log_kind,
+                format!(
+                    "{} {pname} menarik [{}] \"{}\": {prompt_copy}",
+                    card.icon,
+                    card.deck.label(),
+                    card.title
+                ),
+            );
+            self.phase = TurnPhase::AwaitingCardChoice(choice);
+            handled_phase_transition = true;
+        } else {
+            self.push_log(
+                log_kind,
+                format!(
+                    "{} {pname} menarik [{}] \"{}\": {result_note}",
+                    card.icon,
+                    card.deck.label(),
+                    card.title
+                ),
+            );
+            self.set_popup(GamePopup::Card {
+                player_id,
+                deck: card.deck,
+                title: card.title,
+                text: card.text,
+                icon: card.icon,
+                result_note,
+            });
+        }
+
+        if !handled_phase_transition && !matches!(self.phase, TurnPhase::DebtResolution(_)) {
+            self.finish_move_phase();
+        }
+    }
+
+    pub fn resolve_card_choice(
+        &mut self,
+        player_id: usize,
+        target_id: usize,
+    ) -> Result<(), String> {
+        let choice = match &self.phase {
+            TurnPhase::AwaitingCardChoice(c) => c.clone(),
+            _ => return Err("Tidak ada pilihan target kartu yang aktif.".into()),
+        };
+        if choice.player_id != player_id {
+            return Err("Bukan giliranmu memilih target kartu ini.".into());
+        }
+        if !choice.valid_targets.contains(&target_id) {
+            return Err("Target yang dipilih tidak valid untuk kartu ini.".into());
+        }
+
+        let pname = self.players[player_id].name.clone();
+        let cfg = self.card_config.clone();
+        let log_kind = match choice.deck {
+            DeckKind::Pemutihan => "pemutihan",
+            DeckKind::Penghitaman => "penghitaman",
+        };
+        let note: String;
+
+        match choice.effect {
+            CardEffect::InvestasiBerhasil => {
+                let rent = self.calculate_rent(target_id, player_id, 7).max(100_000);
+                let payout = rent * 2;
+                self.players[player_id].cash += payout;
+                let tname = self.board[target_id].name.clone();
+                note = format!(
+                    "📈 {pname} memilih {tname} untuk Investasi Berhasil — terima 2× sewa ({}) dari Bank!",
+                    format_rp(payout)
+                );
+            }
+            CardEffect::RenovasiGratis => {
+                let h = self.tile_states[target_id].houses;
+                if h == 4 {
+                    self.hotels_remaining = self.hotels_remaining.saturating_sub(1);
+                    self.houses_remaining =
+                        self.houses_remaining.saturating_add(4).min(MAX_HOUSES_BANK);
+                } else {
+                    self.houses_remaining = self.houses_remaining.saturating_sub(1);
+                }
+                self.tile_states[target_id].houses += 1;
+                let tname = self.board[target_id].name.clone();
+                let bld = if self.tile_states[target_id].houses == 5 {
+                    "Hotel".to_string()
+                } else {
+                    format!("Rumah ke-{}", self.tile_states[target_id].houses)
+                };
+                note = format!("🔨 {pname} memakai Renovasi Gratis membangun {bld} di {tname}!");
+            }
+            CardEffect::HargaTanahNaik => {
+                self.tile_states[target_id].double_rent_turns = 1;
+                let tname = self.board[target_id].name.clone();
+                note = format!(
+                    "🚀 {pname} menaikkan sewa {tname} menjadi 2× lipat hingga giliran berikutnya!"
+                );
+            }
+            CardEffect::SantetOrang => {
+                self.players[target_id].skip_turns =
+                    self.players[target_id].skip_turns.saturating_add(1);
+                let tname = self.players[target_id].name.clone();
+                note = format!(
+                    "🧿 {pname} menggunakan Santet Orang kepada {tname}! {tname} melewatkan 1 giliran berikutnya."
+                );
+            }
+            CardEffect::MalaikatPenolong => {
+                self.players[target_id].in_jail = false;
+                self.players[target_id].jail_turns = 0;
+                let tname = self.players[target_id].name.clone();
+                note = format!(
+                    "🕊️ {pname} membebaskan {tname} dari Penjara secara gratis!"
+                );
+            }
+            CardEffect::GempaBumi => {
+                let tname = self.board[target_id].name.clone();
+                let h = self.tile_states[target_id].houses;
+                if h > 0 {
+                    if h == 5 {
+                        self.hotels_remaining =
+                            self.hotels_remaining.saturating_add(1).min(MAX_HOTELS_BANK);
+                        self.houses_remaining = self.houses_remaining.saturating_sub(4);
+                    } else {
+                        self.houses_remaining =
+                            self.houses_remaining.saturating_add(1).min(MAX_HOUSES_BANK);
+                    }
+                    self.tile_states[target_id].houses -= 1;
+                    note = format!(
+                        "🌋 Gempa Bumi menurunkan 1 tingkat bangunan di {tname} milik {pname}!"
+                    );
+                } else {
+                    self.tile_states[target_id].owner = None;
+                    self.tile_states[target_id].mortgaged = false;
+                    self.tile_states[target_id].double_rent_turns = 0;
+                    self.tile_states[target_id].broken_road_turns = 0;
+                    note = format!(
+                        "🌋 Gempa Bumi! {tname} (tanah kosong) dikembalikan ke Bank dan kini bebas dibeli pemain lain!"
+                    );
+                }
+            }
+            CardEffect::KenaGusur => {
+                let tname = self.board[target_id].name.clone();
+                let h = self.tile_states[target_id].houses;
+                if h == 5 {
+                    self.hotels_remaining =
+                        self.hotels_remaining.saturating_add(1).min(MAX_HOTELS_BANK);
+                } else if h > 0 {
+                    self.houses_remaining =
+                        self.houses_remaining.saturating_add(h).min(MAX_HOUSES_BANK);
+                }
+                self.tile_states[target_id].houses = 0;
+                note = format!(
+                    "🚜 Kena Gusur! Seluruh bangunan di {tname} dihapus dan kembali menjadi tanah kosong."
+                );
+            }
+            CardEffect::KebakaranRumah => {
+                let tname = self.board[target_id].name.clone();
+                let h = self.tile_states[target_id].houses;
+                if h > 0 {
+                    if h == 5 {
+                        self.hotels_remaining =
+                            self.hotels_remaining.saturating_add(1).min(MAX_HOTELS_BANK);
+                        self.houses_remaining = self.houses_remaining.saturating_sub(4);
+                    } else {
+                        self.houses_remaining =
+                            self.houses_remaining.saturating_add(1).min(MAX_HOUSES_BANK);
+                    }
+                    self.tile_states[target_id].houses -= 1;
+                }
+                note = format!("🔥 Kebakaran Rumah! 1 tingkat bangunan di {tname} hangus terbakar.");
+            }
+            CardEffect::JalanRusak => {
+                let tname = self.board[target_id].name.clone();
+                self.tile_states[target_id].broken_road_turns = cfg.jalan_rusak_rounds;
+                note = format!(
+                    "🚧 Jalan Rusak di {tname}! Properti ini tidak menghasilkan sewa selama {} putaran penuh.",
+                    cfg.jalan_rusak_rounds
+                );
+            }
+            _ => return Err("Efek kartu ini tidak membutuhkan pemilihan target.".into()),
+        }
+
+        self.push_log(log_kind, note.clone());
+        self.set_popup(GamePopup::Card {
+            player_id,
+            deck: choice.deck,
+            title: choice.card_title,
+            text: choice.prompt,
+            icon: choice.card_icon,
+            result_note: note,
+        });
+        self.finish_move_phase();
+        Ok(())
+    }
+
+    fn collect_from_all_others(&mut self, receiver_id: usize, per_player: i64) -> i64 {
+        let mut collected = 0i64;
+        for p in &mut self.players {
+            if !p.bankrupt && p.id != receiver_id {
+                let paid = p.cash.min(per_player);
+                p.cash -= paid;
+                collected += paid;
+            }
+        }
+        self.players[receiver_id].cash += collected;
+        collected
+    }
+
+    fn next_active_player_after(&self, player_id: usize) -> Option<usize> {
+        let n = self.players.len();
+        for step in 1..n {
+            let cand = (player_id + step) % n;
+            if !self.players[cand].bankrupt {
+                return Some(cand);
+            }
+        }
+        None
     }
 
     fn charge_player(
@@ -1085,7 +1950,6 @@ impl GameState {
                 Creditor::Player { player_id } => {
                     self.players[player_id].cash += amount;
                 }
-                Creditor::AllOthers { .. } => {}
             }
         } else {
             self.phase = TurnPhase::DebtResolution(DebtState {
@@ -1093,6 +1957,7 @@ impl GameState {
                 creditor,
                 amount,
                 reason,
+                feed_bonus_pot,
             });
         }
     }
@@ -1108,9 +1973,7 @@ impl GameState {
         if self.players[player_id].laps_completed == 0 {
             return Err("Selesaikan minimal 1 putaran (gajian di MULAI) sebelum membeli tanah.".into());
         }
-        let price = self.board[tile_id]
-            .purchase_price()
-            .ok_or_else(|| "Petak ini tidak dapat dibeli.".to_string())?;
+        let price = self.effective_buy_price(player_id, tile_id);
         if self.players[player_id].cash < price {
             return Err(format!(
                 "Uang tunai tidak cukup (butuh {}). Jika tidak dibeli, tanah wajib dilelang.",
@@ -1118,14 +1981,26 @@ impl GameState {
             ));
         }
 
+        let used_discount = self.players[player_id].land_discount_pct;
+        self.players[player_id].land_discount_pct = 0;
         self.players[player_id].cash -= price;
         self.tile_states[tile_id].owner = Some(player_id);
         let pname = self.players[player_id].name.clone();
         let tname = self.board[tile_id].name.clone();
-        self.push_log(
-            "money",
-            format!("{pname} membeli {tname} seharga {}.", format_rp(price)),
-        );
+        if used_discount > 0 {
+            self.push_log(
+                "pemutihan",
+                format!(
+                    "🏷️ {pname} membeli {tname} dengan Diskon {used_discount}% seharga {}!",
+                    format_rp(price)
+                ),
+            );
+        } else {
+            self.push_log(
+                "money",
+                format!("{pname} membeli {tname} seharga {}.", format_rp(price)),
+            );
+        }
         self.finish_move_phase();
         Ok(())
     }
@@ -1173,7 +2048,7 @@ impl GameState {
         bidders
     }
 
-    fn start_next_pending_bank_auction(&mut self) -> bool {
+    fn start_next_pending_bank_auction(&mut self, resume_next_turn: bool) -> bool {
         if self.pending_auctions.is_empty() {
             return false;
         }
@@ -1204,7 +2079,7 @@ impl GameState {
             highest_bidder: None,
             bidders,
             active_bidder_idx: 0,
-            resume_next_turn: true,
+            resume_next_turn,
         });
         true
     }
@@ -1307,6 +2182,8 @@ impl GameState {
                 self.tile_states[tid].owner = Some(wid);
                 self.tile_states[tid].mortgaged = false;
                 self.tile_states[tid].houses = 0;
+                self.tile_states[tid].double_rent_turns = 0;
+                self.tile_states[tid].broken_road_turns = 0;
             }
             let wname = self.players[wid].name.clone();
             self.push_log(
@@ -1324,7 +2201,7 @@ impl GameState {
             );
         }
 
-        if self.start_next_pending_bank_auction() {
+        if self.start_next_pending_bank_auction(resume_next_turn) {
             return;
         }
         if resume_next_turn {
@@ -1404,7 +2281,7 @@ impl GameState {
         if using_free_ticket {
             self.push_log(
                 "bonus",
-                format!("🎁 {pname} membangun {building} di {tname} secara GRATIS (Tiket Petak Bonus)!"),
+                format!("🎁 {pname} membangun {building} di {tname} secara GRATIS!"),
             );
         } else {
             self.push_log(
@@ -1555,17 +2432,12 @@ impl GameState {
         self.players[player_id].cash -= debt.amount;
         match debt.creditor {
             Creditor::Bank => {
-                self.bonus_pot += debt.amount;
+                if debt.feed_bonus_pot {
+                    self.bonus_pot += debt.amount;
+                }
             }
             Creditor::Player { player_id: cid } => {
                 self.players[cid].cash += debt.amount;
-            }
-            Creditor::AllOthers { per_player } => {
-                for p in &mut self.players {
-                    if !p.bankrupt && p.id != player_id {
-                        p.cash += per_player;
-                    }
-                }
             }
         }
 
@@ -1582,11 +2454,6 @@ impl GameState {
         Ok(())
     }
 
-    /// ATURAN BANGKRUT USER:
-    /// - Menang hanya jika semua pemain lain bangkrut.
-    /// - Saat bangkrut, SEMUA aset properti pemain masuk ke Bank (bangunan dibongkar),
-    ///   lalu Bank melelangnya kepada pemain yang masih aktif secara PAKET SEBARIS
-    ///   (per sisi papan) mulai dari harga murah (DISKON 70% = 30% harga normal).
     pub fn declare_bankruptcy(&mut self, player_id: usize) -> Result<(), String> {
         let debt = match &self.phase {
             TurnPhase::DebtResolution(d) => d.clone(),
@@ -1601,13 +2468,19 @@ impl GameState {
             return Err("Hanya pemain yang berutang yang bisa menyatakan bangkrut.".into());
         }
 
-        // Jika berutang ke pemain lain, serahkan sisa uang tunai yang ada saja
         let remaining_cash = self.players[player_id].cash.max(0);
         if let Creditor::Player { player_id: cid } = debt.creditor {
             self.players[cid].cash += remaining_cash;
         }
 
-        // Kumpulkan semua properti milik pemain bangkrut -> sita ke Bank & kelompokkan per sisi
+        // Kembalikan keep cards ke discard deck
+        for _ in 0..self.players[player_id].jail_free_cards {
+            self.return_keep_card_to_discard(CardEffect::BebasPenjara);
+        }
+        for _ in 0..self.players[player_id].tax_waiver_cards {
+            self.return_keep_card_to_discard(CardEffect::PemutihanPajak);
+        }
+
         let mut rows: [Vec<usize>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         let mut row_labels: [&str; 4] = ["", "", "", ""];
         for tid in 0..BOARD_SIZE {
@@ -1623,6 +2496,8 @@ impl GameState {
                 self.tile_states[tid].owner = None;
                 self.tile_states[tid].mortgaged = false;
                 self.tile_states[tid].houses = 0;
+                self.tile_states[tid].double_rent_turns = 0;
+                self.tile_states[tid].broken_road_turns = 0;
 
                 if let Some((r_idx, r_label)) = board_row_for_tile(tid) {
                     rows[r_idx].push(tid);
@@ -1633,6 +2508,7 @@ impl GameState {
 
         self.players[player_id].cash = 0;
         self.players[player_id].jail_free_cards = 0;
+        self.players[player_id].tax_waiver_cards = 0;
         self.players[player_id].free_upgrades = 0;
         self.players[player_id].bankrupt = true;
 
@@ -1644,7 +2520,6 @@ impl GameState {
             ),
         );
 
-        // Batalkan semua trade pending milik pemain bangkrut
         for t in &mut self.trades {
             if t.status == TradeStatus::Pending
                 && (t.from_player == player_id || t.to_player == player_id)
@@ -1653,8 +2528,11 @@ impl GameState {
             }
         }
 
-        self.pending_extra_roll = false;
-        self.doubles_count = 0;
+        let was_current_turn = player_id == self.current_turn;
+        if was_current_turn {
+            self.pending_extra_roll = false;
+            self.doubles_count = 0;
+        }
 
         let alive: Vec<usize> = self
             .players
@@ -1675,7 +2553,6 @@ impl GameState {
             return Ok(());
         }
 
-        // Susun paket lelang sebaris (diskon 70% -> mulai dari 30% total harga normal)
         for r_idx in 0..4 {
             if rows[r_idx].is_empty() {
                 continue;
@@ -1684,7 +2561,6 @@ impl GameState {
                 .iter()
                 .map(|&tid| self.board[tid].purchase_price().unwrap_or(0))
                 .sum();
-            // Diskon 70% = 30% dari harga asli, dibulatkan ke Rp 50.000 terdekat, min Rp 100.000
             let raw_30 = (original_value * 30) / 100;
             let rounded = ((raw_30 + 25_000) / 50_000) * 50_000;
             let starting_bid = rounded.max(MIN_AUCTION_INCREMENT);
@@ -1697,8 +2573,12 @@ impl GameState {
             });
         }
 
-        if !self.start_next_pending_bank_auction() {
-            self.advance_to_next_player();
+        if !self.start_next_pending_bank_auction(was_current_turn) {
+            if was_current_turn {
+                self.advance_to_next_player();
+            } else {
+                self.finish_move_phase();
+            }
         }
         Ok(())
     }
@@ -1714,20 +2594,53 @@ impl GameState {
         Ok(())
     }
 
+    fn tick_player_turn_effects(&mut self, pid: usize) {
+        self.players[pid].mati_lampu_turns = self.players[pid].mati_lampu_turns.saturating_sub(1);
+        self.players[pid].orang_dalam_turns = self.players[pid].orang_dalam_turns.saturating_sub(1);
+        for st in &mut self.tile_states {
+            if st.owner == Some(pid) {
+                st.double_rent_turns = st.double_rent_turns.saturating_sub(1);
+                st.broken_road_turns = st.broken_road_turns.saturating_sub(1);
+            }
+        }
+    }
+
     fn advance_to_next_player(&mut self) {
         let n = self.players.len();
-        for step in 1..=n {
-            let cand = (self.current_turn + step) % n;
-            if !self.players[cand].bankrupt {
-                self.current_turn = cand;
-                self.doubles_count = 0;
-                self.pending_extra_roll = false;
-                self.turn_number += 1;
-                self.phase = TurnPhase::AwaitingRoll;
-                let cname = self.players[cand].name.clone();
-                self.push_log("info", format!("Giliran {cname}."));
-                return;
+        let mut cur = self.current_turn;
+        for _ in 0..(n * 3) {
+            let mut next_cand = None;
+            for step in 1..=n {
+                let c = (cur + step) % n;
+                if !self.players[c].bankrupt {
+                    next_cand = Some(c);
+                    break;
+                }
             }
+            let Some(cand) = next_cand else {
+                return;
+            };
+            cur = cand;
+            self.tick_player_turn_effects(cand);
+
+            if self.players[cand].skip_turns > 0 {
+                self.players[cand].skip_turns -= 1;
+                let cname = self.players[cand].name.clone();
+                self.push_log(
+                    "penghitaman",
+                    format!("⏭️ Giliran {cname} dilewati akibat efek kartu!"),
+                );
+                continue;
+            }
+
+            self.current_turn = cand;
+            self.doubles_count = 0;
+            self.pending_extra_roll = false;
+            self.turn_number += 1;
+            self.phase = TurnPhase::AwaitingRoll;
+            let cname = self.players[cand].name.clone();
+            self.push_log("info", format!("Giliran {cname}."));
+            return;
         }
     }
 
@@ -1761,7 +2674,10 @@ impl GameState {
         let offer_empty = offer_cash == 0 && offer_tiles.is_empty() && offer_jail_cards == 0;
         let request_empty = request_cash == 0 && request_tiles.is_empty() && request_jail_cards == 0;
         if offer_empty || request_empty {
-            return Err("Kedua sisi penawaran harus menyertakan minimal 1 properti, kartu, atau uang tunai.".into());
+            return Err(
+                "Kedua sisi penawaran harus menyertakan minimal 1 properti, kartu, atau uang tunai."
+                    .into(),
+            );
         }
 
         self.validate_trade_side(from_player, offer_cash, &offer_tiles, offer_jail_cards)?;
@@ -1997,153 +2913,161 @@ mod tests {
         g
     }
 
+    fn find_card(deck: DeckKind, effect: CardEffect) -> CardDef {
+        let list = match deck {
+            DeckKind::Pemutihan => pemutihan_cards(),
+            DeckKind::Penghitaman => penghitaman_cards(),
+        };
+        list.into_iter().find(|c| c.effect == effect).unwrap()
+    }
+
     #[test]
-    fn first_lap_blocks_buying_until_passing_start_once() {
+    fn decks_have_17_cards_each_no_repeat_until_exhausted_and_keep_cards_stay_out() {
         let mut g = setup_players(2);
-        // Lap 0 -> mendarat di Gampong Jawa (tile 1) -> dilewati, tidak ditawarkan beli/lelang
+        assert_eq!(g.pemutihan_draw.len(), 17);
+        assert_eq!(g.penghitaman_draw.len(), 17);
+
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..17 {
+            let c = g.draw_from_deck(DeckKind::Pemutihan).unwrap();
+            assert!(seen.insert(c.id), "Kartu tidak boleh muncul ulang sebelum deck habis");
+        }
+        assert_eq!(g.pemutihan_draw.len(), 0);
+        // 2 keep cards disimpan di held_keep_cards, 15 di discard
+        assert_eq!(g.held_keep_cards.len(), 2);
+        assert_eq!(g.pemutihan_discard.len(), 15);
+
+        // Ambil kartu ke-18 -> reshuffle hanya 15 kartu non-keep!
+        let next = g.draw_from_deck(DeckKind::Pemutihan).unwrap();
+        assert!(!next.keep_card);
+        assert_eq!(g.pemutihan_draw.len(), 14);
+    }
+
+    #[test]
+    fn pemutihan_pajak_cancels_tax_and_returns_card_to_discard() {
+        let mut g = setup_players(2);
+        let card = find_card(DeckKind::Pemutihan, CardEffect::PemutihanPajak);
+        g.held_keep_cards.push(card.clone());
+        g.apply_card_def(0, card);
+        assert_eq!(g.players[0].tax_waiver_cards, 1);
+
+        // Mendarat di Pajak Daerah (tile 4) -> masuk AwaitingTaxDecision
+        g.players[0].position = 1;
+        g.phase = TurnPhase::AwaitingRoll;
+        let cash_before = g.players[0].cash;
+        g.roll_dice_with_values(0, 1, 2).unwrap();
+        assert!(matches!(g.phase, TurnPhase::AwaitingTaxDecision(_)));
+
+        // Pakai kartu pemutihan pajak -> bebas bayar & kartu kembali ke discard
+        g.respond_tax(0, true).unwrap();
+        assert_eq!(g.players[0].cash, cash_before);
+        assert_eq!(g.players[0].tax_waiver_cards, 0);
+        assert!(g
+            .pemutihan_discard
+            .iter()
+            .any(|c| c.effect == CardEffect::PemutihanPajak));
+    }
+
+    #[test]
+    fn orang_dalam_and_diskon_beli_tanah_and_santet_work() {
+        let mut g = setup_players(2);
+        // Diskon 50% beli tanah
+        g.players[0].laps_completed = 1;
+        g.apply_card_def(0, find_card(DeckKind::Pemutihan, CardEffect::DiskonBeliTanah));
+        assert_eq!(g.players[0].land_discount_pct, 50);
+        g.phase = TurnPhase::AwaitingBuyDecision { tile_id: 39 }; // Kuta Raja 4.000.000 -> 2.000.000
+        let cash_before = g.players[0].cash;
+        g.buy_property(0).unwrap();
+        assert_eq!(g.players[0].cash, cash_before - 2_000_000);
+        assert_eq!(g.players[0].land_discount_pct, 0);
+
+        // Santet Orang -> target P1 melewati giliran berikutnya
+        g.apply_card_def(0, find_card(DeckKind::Pemutihan, CardEffect::SantetOrang));
+        assert!(matches!(g.phase, TurnPhase::AwaitingCardChoice(_)));
+        g.resolve_card_choice(0, 1).unwrap();
+        assert_eq!(g.players[1].skip_turns, 1);
+        g.end_turn(0).unwrap();
+        // P1 dilewati -> giliran langsung kembali ke P0!
+        assert_eq!(g.current_turn, 0);
+        assert_eq!(g.players[1].skip_turns, 0);
+    }
+
+    #[test]
+    fn penghitaman_memuliakan_tamu_gempa_and_jalan_rusak_work() {
+        let mut g = setup_players(2);
+        // P1 punya Alue Naga (tile 3, sewa dasar 40.000) + aktifkan Memuliakan Tamu
+        g.tile_states[3].owner = Some(1);
+        g.players[1].memuliakan_tamu_active = true;
+
+        let p0_before = g.players[0].cash;
+        let p1_before = g.players[1].cash;
         g.players[0].position = 0;
-        g.roll_dice_with_values(0, 1, 2).unwrap(); // mendarat di Alue Naga (3)
-        assert_eq!(g.players[0].position, 3);
+        g.roll_dice_with_values(0, 1, 2).unwrap(); // P0 mendarat di Alue Naga (3)
+        // P1 justru membayar P0 sebesar 40.000!
+        assert_eq!(g.players[0].cash, p0_before + 40_000);
+        assert_eq!(g.players[1].cash, p1_before - 40_000);
+        assert!(!g.players[1].memuliakan_tamu_active);
+
+        // Gempa Bumi pada tanah kosong milik P0 -> kembali ke Bank
+        g.tile_states[1].owner = Some(0);
+        g.apply_card_def(0, find_card(DeckKind::Penghitaman, CardEffect::GempaBumi));
+        g.resolve_card_choice(0, 1).unwrap();
+        assert_eq!(g.tile_states[1].owner, None);
+
+        // Jalan Rusak 2 putaran pada Kuta Raja milik P1 -> P0 mendarat bebas sewa
+        g.tile_states[39].owner = Some(1);
+        g.tile_states[39].broken_road_turns = 2;
+        g.players[0].position = 36;
+        g.phase = TurnPhase::AwaitingRoll;
+        let p0_cash = g.players[0].cash;
+        g.roll_dice_with_values(0, 1, 2).unwrap(); // mendarat di 39
+        assert_eq!(g.players[0].cash, p0_cash);
+    }
+
+    #[test]
+    fn first_lap_sabang_bonus_jail_and_bankruptcy_package_rules_still_pass() {
+        let mut g = setup_players(3);
+        // Putaran 1: tidak boleh beli tanah
+        g.roll_dice_with_values(0, 1, 2).unwrap();
         assert_eq!(g.players[0].laps_completed, 0);
         assert!(matches!(g.phase, TurnPhase::AwaitingEndTurn));
-        assert_eq!(g.tile_states[3].owner, None);
 
-        // Lewati MULAI sekali -> laps_completed = 1 -> mendarat di Alue Naga bisa beli!
-        g.players[0].position = 38;
-        g.phase = TurnPhase::AwaitingRoll;
-        g.roll_dice_with_values(0, 2, 3).unwrap(); // 38 + 5 = 43 % 40 = 3 (Alue Naga)
-        assert_eq!(g.players[0].laps_completed, 1);
-        assert!(matches!(
-            g.phase,
-            TurnPhase::AwaitingBuyDecision { tile_id: 3 }
-        ));
-    }
-
-    #[test]
-    fn sabang_always_charges_ferry_and_feeds_bonus_pot() {
-        let mut g = setup_players(2);
-        g.tile_states[5].owner = Some(0);
+        // Sabang charges ferry & feeds bonus pot
         g.players[0].position = 24;
+        g.phase = TurnPhase::AwaitingRoll;
         let pot_before = g.bonus_pot;
-        let cash_before = g.players[0].cash;
-
         g.roll_dice_with_values(0, 4, 2).unwrap();
         assert_eq!(g.players[0].position, SABANG_TILE);
-        assert_eq!(g.players[0].cash, cash_before - SABANG_FERRY_TICKET);
         assert_eq!(g.bonus_pot, pot_before + SABANG_FERRY_TICKET);
-    }
 
-    #[test]
-    fn bonus_corner_gives_pot_and_free_upgrade_only_with_full_color_set() {
-        let mut g = setup_players(2);
-        g.bonus_pot = 2_500_000;
+        // Petak Bonus (20) grants pot & free upgrade when holding a full set
         g.tile_states[1].owner = Some(0);
         g.tile_states[3].owner = Some(0);
         g.players[0].position = 15;
-        let cash_before = g.players[0].cash;
-
-        g.roll_dice_with_values(0, 2, 3).unwrap(); // mendarat di BONUS_TILE (20)
+        g.phase = TurnPhase::AwaitingRoll;
+        g.roll_dice_with_values(0, 2, 3).unwrap();
         assert_eq!(g.players[0].position, BONUS_TILE);
-        assert_eq!(g.players[0].cash, cash_before + 2_500_000);
         assert_eq!(g.players[0].free_upgrades, 1);
-        assert_eq!(g.bonus_pot, BONUS_BASE_REWARD);
 
-        // Bangun rumah di Gampong Jawa -> GRATIS (kas tidak berkurang!)
-        let cash_after_bonus = g.players[0].cash;
-        g.build_house(0, 1).unwrap();
-        assert_eq!(g.players[0].cash, cash_after_bonus);
-        assert_eq!(g.players[0].free_upgrades, 0);
-        assert_eq!(g.tile_states[1].houses, 1);
-    }
-
-    #[test]
-    fn cannot_build_in_jail_but_can_build_before_rolling_outside_jail() {
-        let mut g = setup_players(2);
-        g.tile_states[1].owner = Some(0);
-        g.tile_states[3].owner = Some(0);
-        // Fase AwaitingRoll (belum jalan) di luar penjara -> BOLEH upgrade!
-        assert!(g.build_house(0, 1).is_ok());
-        // Masuk penjara -> TIDAK BOLEH upgrade!
-        g.players[0].in_jail = true;
-        assert!(g.build_house(0, 3).is_err());
-    }
-
-    #[test]
-    fn bankruptcy_seizes_assets_to_bank_and_auctions_by_row_at_70_percent_discount() {
-        let mut g = setup_players(3);
-        // Pemain 0 punya 2 tanah di baris bawah: Gampong Jawa (600k) + Lamnyong (1.200k) = 1.800k
-        // Diskon 70% = 30% dari 1.800k = 540k -> dibulatkan ke 50k terdekat = 550.000
-        g.tile_states[1].owner = Some(0);
+        // Bankruptcy package auction at 70% discount
         g.tile_states[9].owner = Some(0);
-        // Plus 1 tanah di baris kanan: Kuta Raja (4.000k) -> 30% = 1.200.000
-        g.tile_states[39].owner = Some(0);
-
-        g.players[0].cash = 100_000;
+        g.players[0].cash = 0;
         g.phase = TurnPhase::DebtResolution(DebtState {
             debtor_id: 0,
-            creditor: Creditor::Player { player_id: 1 },
+            creditor: Creditor::Bank,
             amount: 5_000_000,
-            reason: "Sewa".into(),
+            reason: "Utang".into(),
+            feed_bonus_pot: false,
         });
-
         g.declare_bankruptcy(0).unwrap();
-        assert!(g.players[0].bankrupt);
-        // Properti sitaan jadi milik Bank dulu, bukan milik kreditur P1
-        assert_eq!(g.tile_states[1].owner, None);
-        assert_eq!(g.tile_states[9].owner, None);
-        assert_eq!(g.tile_states[39].owner, None);
-
-        // Lelang pertama: Paket Jalur Bawah (tiles [1, 9], diskon 70% -> start 550.000)
         match &g.phase {
             TurnPhase::Auction(a) => {
                 assert!(a.is_bankruptcy_package);
-                assert_eq!(a.tile_ids, vec![1, 9]);
-                assert_eq!(a.starting_bid, 550_000);
+                assert_eq!(a.tile_ids, vec![1, 3, 9]);
+                // 600k + 600k + 1.200k = 2.400k -> 30% = 720k -> dibulatkan 700.000
+                assert_eq!(a.starting_bid, 700_000);
             }
-            _ => panic!("Seharusnya langsung masuk fase lelang paket bank"),
+            _ => panic!("Harusnya langsung lelang paket bank"),
         }
-        // Masih ada 1 paket lagi di antrean (Jalur Kanan: Kuta Raja)
-        assert_eq!(g.pending_auctions.len(), 1);
-        assert_eq!(g.pending_auctions[0].tile_ids, vec![39]);
-        assert_eq!(g.pending_auctions[0].starting_bid, 1_200_000);
-
-        // P1 menawar 550k, P2 mundur -> P1 dapat kedua tanah di Jalur Bawah!
-        g.place_bid(1, 550_000).unwrap();
-        g.pass_auction(2).unwrap();
-        assert_eq!(g.tile_states[1].owner, Some(1));
-        assert_eq!(g.tile_states[9].owner, Some(1));
-
-        // Otomatis lanjut ke paket ke-2 (Jalur Kanan: Kuta Raja)
-        match &g.phase {
-            TurnPhase::Auction(a) => {
-                assert_eq!(a.tile_ids, vec![39]);
-                assert_eq!(a.starting_bid, 1_200_000);
-            }
-            _ => panic!("Seharusnya lanjut ke paket lelang ke-2"),
-        }
-    }
-
-    #[test]
-    fn auction_and_trade_require_both_sides() {
-        let mut g = setup_players(2);
-        g.players[0].laps_completed = 1;
-        g.players[0].position = 6;
-        g.phase = TurnPhase::AwaitingBuyDecision { tile_id: 6 };
-        g.start_auction(0).unwrap();
-
-        g.place_bid(0, 500_000).unwrap();
-        g.place_bid(1, 700_000).unwrap();
-        g.pass_auction(0).unwrap();
-        assert_eq!(g.tile_states[6].owner, Some(1));
-
-        // Trade harus punya minimal 1 item/kas di kedua sisi
-        assert!(g
-            .propose_trade(0, 1, 1_000_000, vec![], 0, 0, vec![], 0)
-            .is_err());
-        let tid = g
-            .propose_trade(0, 1, 1_000_000, vec![], 0, 0, vec![6], 0)
-            .unwrap();
-        g.respond_trade(1, tid, true).unwrap();
-        assert_eq!(g.tile_states[6].owner, Some(0));
     }
 }

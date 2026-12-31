@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 pub const BOARD_SIZE: usize = 40;
 pub const START_TILE: usize = 0;
 pub const JAIL_TILE: usize = 10;
+#[allow(dead_code)]
 pub const BONUS_TILE: usize = 20;
+#[allow(dead_code)]
 pub const SABANG_TILE: usize = 30;
 
 pub const STARTING_CASH: i64 = 15_000_000;
@@ -76,8 +78,8 @@ pub enum TileKind {
         price: i64,
         mortgage: i64,
     },
-    Chance,
-    CommunityChest,
+    Pemutihan,
+    Penghitaman,
     Tax {
         amount: i64,
     },
@@ -180,11 +182,11 @@ pub fn build_board() -> Vec<TileDef> {
         },
         TileDef {
             id: 2,
-            name: "Dana Umum".into(),
-            subtitle: "Kas Gampong".into(),
-            description: "Ambil satu kartu Dana Umum khas kehidupan Banda Aceh.".into(),
-            art: "chest".into(),
-            kind: TileKind::CommunityChest,
+            name: "Pemutihan".into(),
+            subtitle: "Kartu Positif".into(),
+            description: "Ambil 1 kartu dari Deck PEMUTIHAN (keuntungan, diskon, perlindungan, dan berkah).".into(),
+            art: "pemutihan".into(),
+            kind: TileKind::Pemutihan,
         },
         TileDef {
             id: 3,
@@ -235,11 +237,11 @@ pub fn build_board() -> Vec<TileDef> {
         },
         TileDef {
             id: 7,
-            name: "Kesempatan".into(),
-            subtitle: "Tuah Kuta Raja".into(),
-            description: "Ambil satu kartu Kesempatan yang penuh kejutan di Banda Aceh.".into(),
-            art: "chance".into(),
-            kind: TileKind::Chance,
+            name: "Penghitaman".into(),
+            subtitle: "Kartu Negatif".into(),
+            description: "Ambil 1 kartu dari Deck PENGHITAMAN (tilang, razia, musibah, dan ujian hidup!).".into(),
+            art: "penghitaman".into(),
+            kind: TileKind::Penghitaman,
         },
         TileDef {
             id: 8,
@@ -357,11 +359,11 @@ pub fn build_board() -> Vec<TileDef> {
         },
         TileDef {
             id: 17,
-            name: "Dana Umum".into(),
-            subtitle: "Kas Gampong".into(),
-            description: "Ambil satu kartu Dana Umum khas kehidupan Banda Aceh.".into(),
-            art: "chest".into(),
-            kind: TileKind::CommunityChest,
+            name: "Pemutihan".into(),
+            subtitle: "Kartu Positif".into(),
+            description: "Ambil 1 kartu dari Deck PEMUTIHAN (keuntungan, diskon, perlindungan, dan berkah).".into(),
+            art: "pemutihan".into(),
+            kind: TileKind::Pemutihan,
         },
         TileDef {
             id: 18,
@@ -415,11 +417,11 @@ pub fn build_board() -> Vec<TileDef> {
         },
         TileDef {
             id: 22,
-            name: "Kesempatan".into(),
-            subtitle: "Tuah Kuta Raja".into(),
-            description: "Ambil satu kartu Kesempatan yang penuh kejutan di Banda Aceh.".into(),
-            art: "chance".into(),
-            kind: TileKind::Chance,
+            name: "Penghitaman".into(),
+            subtitle: "Kartu Negatif".into(),
+            description: "Ambil 1 kartu dari Deck PENGHITAMAN (tilang, razia, musibah, dan ujian hidup!).".into(),
+            art: "penghitaman".into(),
+            kind: TileKind::Penghitaman,
         },
         TileDef {
             id: 23,
@@ -553,11 +555,11 @@ pub fn build_board() -> Vec<TileDef> {
         },
         TileDef {
             id: 33,
-            name: "Dana Umum".into(),
-            subtitle: "Kas Gampong".into(),
-            description: "Ambil satu kartu Dana Umum khas kehidupan Banda Aceh.".into(),
-            art: "chest".into(),
-            kind: TileKind::CommunityChest,
+            name: "Pemutihan".into(),
+            subtitle: "Kartu Positif".into(),
+            description: "Ambil 1 kartu dari Deck PEMUTIHAN (keuntungan, diskon, perlindungan, dan berkah).".into(),
+            art: "pemutihan".into(),
+            kind: TileKind::Pemutihan,
         },
         TileDef {
             id: 34,
@@ -586,11 +588,11 @@ pub fn build_board() -> Vec<TileDef> {
         },
         TileDef {
             id: 36,
-            name: "Kesempatan".into(),
-            subtitle: "Tuah Kuta Raja".into(),
-            description: "Ambil satu kartu Kesempatan yang penuh kejutan di Banda Aceh.".into(),
-            art: "chance".into(),
-            kind: TileKind::Chance,
+            name: "Penghitaman".into(),
+            subtitle: "Kartu Negatif".into(),
+            description: "Ambil 1 kartu dari Deck PENGHITAMAN (tilang, razia, musibah, dan ujian hidup!).".into(),
+            art: "penghitaman".into(),
+            kind: TileKind::Penghitaman,
         },
         TileDef {
             id: 37,

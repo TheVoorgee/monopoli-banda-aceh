@@ -77,8 +77,8 @@
       plane: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4l2.5 7.5 7.5 2.5v2.2l-7.5-1.2v5l2.8 2v1.6l-5.3-1-5.3 1V22l2.8-2v-5L4 16.2V14l7.5-2.5L14 4Z" fill="#0f172a"/></svg>`,
       water: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4c5 7 8 10.5 8 14a8 8 0 1 1-16 0c0-3.5 3-7 8-14Z" fill="#0284c7"/></svg>`,
       bolt: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M15 3 6 15h7l-2 10 11-13h-7l0-9Z" fill="#eab308" stroke="#854d0e" stroke-width="1"/></svg>`,
-      chance: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10" fill="#dc2626"/><text x="14" y="19" text-anchor="middle" fill="#fde68a" font-size="15" font-weight="900">?</text></svg>`,
-      chest: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="4" y="9" width="20" height="13" rx="2" fill="#b45309" stroke="#fde68a" stroke-width="1.4"/><path d="M4 14h20" stroke="#fde68a" stroke-width="1.6"/><circle cx="14" cy="14" r="2.2" fill="#fef08a"/></svg>`,
+      pemutihan: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10.5" fill="#ecfdf5" stroke="#15803d" stroke-width="1.6"/><path d="M14 5.5l2.3 5.2 5.7.6-4.3 3.7 1.3 5.6L14 17.6 9 20.6l1.3-5.6-4.3-3.7 5.7-.6L14 5.5Z" fill="#d97706"/></svg>`,
+      penghitaman: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10.5" fill="#18181b" stroke="#dc2626" stroke-width="1.8"/><path d="M15.5 5 8.5 15h5.2L12.5 23l7-10h-5.2L15.5 5Z" fill="#ef4444" stroke="#fca5a5" stroke-width="0.6"/></svg>`,
       tax: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10" fill="#1e293b" stroke="#d97706" stroke-width="1.8"/><text x="14" y="18.5" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="900">Rp</text></svg>`,
       sabang: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4v11h8L14 4Z" fill="#f5d68a"/><path d="M13 6L7 15h6V6Z" fill="#bae6fd"/><path d="M4 17h20l-2.5 4.5h-15L4 17Z" fill="#fff"/><path d="M3 24c4-1.5 8 1.5 11 0s7-1.5 11 0" stroke="#7dd3fc" stroke-width="1.8" fill="none"/></svg>`,
       bonus: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 3l2.9 6 6.6.9-4.8 4.6 1.2 6.5L14 17.8 8.1 21l1.2-6.5L4.5 9.9l6.6-.9L14 3Z" fill="#f59e0b" stroke="#78350f" stroke-width="1.3"/></svg>`,
@@ -679,17 +679,34 @@
       }
     }
 
+    if (g) {
+      const pc = $("deckPemutihanCount");
+      const hc = $("deckPenghitamanCount");
+      if (pc) pc.textContent = String(g.pemutihan_remaining ?? 17);
+      if (hc) hc.textContent = String(g.penghitaman_remaining ?? 17);
+    }
+
     const activePlayerPos =
       g && g.phase.phase !== "lobby"
         ? state.displayedPos[g.current_turn] ?? g.players[g.current_turn]?.position
         : -1;
 
     board.forEach((tile) => {
-      const st = g?.tile_states?.[tile.id] || { owner: null, houses: 0, mortgaged: false };
+      const st = g?.tile_states?.[tile.id] || {
+        owner: null,
+        houses: 0,
+        mortgaged: false,
+        double_rent_turns: 0,
+        broken_road_turns: 0,
+      };
       const pos = tileGridPlacement(tile.id);
       const el = document.createElement("div");
       el.className = `tile ${pos.side}`;
+      if (tile.kind === "pemutihan") el.classList.add("tile-pemutihan");
+      if (tile.kind === "penghitaman") el.classList.add("tile-penghitaman");
       if (st.mortgaged) el.classList.add("mortgaged");
+      if (st.double_rent_turns > 0) el.classList.add("tile-boosted");
+      if (st.broken_road_turns > 0) el.classList.add("tile-broken");
       if (tile.id === activePlayerPos) el.classList.add("active-tile");
       if (tile.id === state.selectedTileId) el.classList.add("selected-tile");
       el.style.gridColumn = String(pos.col);
@@ -745,10 +762,10 @@
         let barHtml = "";
         if (tile.kind === "property" || tile.kind === "transport" || tile.kind === "utility") {
           barHtml = `<div class="tile-price-bar">${formatCompact(tile.price)}</div>`;
-        } else if (tile.kind === "chance") {
-          barHtml = `<div class="tile-price-bar accent-red">KARTU</div>`;
-        } else if (tile.kind === "community_chest") {
-          barHtml = `<div class="tile-price-bar accent-gold">KARTU</div>`;
+        } else if (tile.kind === "pemutihan") {
+          barHtml = `<div class="tile-price-bar accent-pemutihan">POSITIF</div>`;
+        } else if (tile.kind === "penghitaman") {
+          barHtml = `<div class="tile-price-bar accent-penghitaman">NEGATIF</div>`;
         } else if (tile.kind === "tax") {
           barHtml = `<div class="tile-price-bar accent-red">-${formatCompact(tile.amount)}</div>`;
         }
@@ -768,6 +785,20 @@
         dot.style.background = g.players[st.owner]?.color || "#333";
         dot.title = `Pemilik: ${g.players[st.owner]?.name || ""}`;
         el.appendChild(dot);
+      }
+
+      if (st.double_rent_turns > 0) {
+        const tag = document.createElement("div");
+        tag.className = "tile-status-tag boost";
+        tag.textContent = "2×";
+        tag.title = "Harga Tanah Naik: Sewa 2× lipat!";
+        el.appendChild(tag);
+      } else if (st.broken_road_turns > 0) {
+        const tag = document.createElement("div");
+        tag.className = "tile-status-tag broken";
+        tag.textContent = "🚧";
+        tag.title = `Jalan Rusak: Bebas sewa (${st.broken_road_turns} putaran)`;
+        el.appendChild(tag);
       }
 
       if (g && g.phase.phase !== "lobby") {
@@ -815,6 +846,8 @@
     let phaseLabel = "Bermain";
     if (ph.phase === "awaiting_roll") phaseLabel = "Kocok Dadu";
     else if (ph.phase === "awaiting_buy_decision") phaseLabel = "Beli / Lelang";
+    else if (ph.phase === "awaiting_card_choice") phaseLabel = "Pilih Target Kartu";
+    else if (ph.phase === "awaiting_tax_decision") phaseLabel = "Pemutihan Pajak?";
     else if (ph.phase === "auction") phaseLabel = ph.is_bankruptcy_package ? "Lelang Bank -70%" : "Lelang";
     else if (ph.phase === "debt_resolution") phaseLabel = "Lunasi Utang";
     else if (ph.phase === "awaiting_end_turn") phaseLabel = "Akhiri Giliran";
@@ -842,8 +875,14 @@
         const badges = [];
         if (p.laps_completed === 0 && !p.bankrupt) badges.push("⏳ Putaran 1");
         if (p.in_jail) badges.push("⛓️ Penjara");
+        if (p.tax_waiver_cards > 0) badges.push(`🛡️×${p.tax_waiver_cards} Pajak`);
+        if (p.jail_free_cards > 0) badges.push(`🗝️×${p.jail_free_cards} Bebas`);
         if (p.free_upgrades > 0) badges.push(`🎁×${p.free_upgrades} Upgrade`);
-        if (p.jail_free_cards > 0) badges.push(`🎟️×${p.jail_free_cards}`);
+        if (p.land_discount_pct > 0) badges.push(`🏷️ Diskon ${p.land_discount_pct}%`);
+        if (p.orang_dalam_turns > 0) badges.push("🕶️ Orang Dalam");
+        if (p.memuliakan_tamu_active) badges.push("🍽️ Muliakan Tamu");
+        if (p.mati_lampu_turns > 0) badges.push("🔌 Mati Lampu");
+        if (p.skip_turns > 0) badges.push(`⏭️ Skip×${p.skip_turns}`);
         if (p.is_bot) badges.push("Bot");
         if (p.bankrupt) badges.push("BANGKRUT");
 
@@ -947,8 +986,77 @@
       .join("");
     renderChat();
 
-    // Bottom-Center Action Dock
+    // Bottom-Center Action Dock & Card Choice Modal
     renderActionDock();
+    renderCardChoiceModal();
+  }
+
+  function renderCardChoiceModal() {
+    const g = state.game;
+    const modal = $("cardChoiceModal");
+    if (!g || g.phase.phase !== "awaiting_card_choice" || g.phase.player_id !== state.playerId) {
+      modal.classList.add("hidden");
+      return;
+    }
+    const c = g.phase;
+    const card = $("cardChoiceCard");
+    card.className =
+      "modal-card choice-modal-card " +
+      (c.deck === "pemutihan" ? "pemutihan-choice" : "penghitaman-choice");
+
+    $("cardChoiceHeader").innerHTML = `
+      <span style="font-size:1.7rem">${esc(c.card_icon || "🎴")}</span>
+      <div>
+        <div class="micro-label" style="color:${c.deck === "pemutihan" ? "#86efac" : "#fca5a5"}">
+          DECK ${c.deck === "pemutihan" ? "PEMUTIHAN" : "PENGHITAMAN"}
+        </div>
+        <h3 style="font-size:1.08rem;color:#fff">${esc(c.card_title)}</h3>
+      </div>`;
+    $("cardChoicePrompt").textContent = c.prompt;
+
+    const list = $("cardChoiceList");
+    list.innerHTML = c.valid_targets
+      .map((tid) => {
+        if (c.target_kind === "property") {
+          const tile = g.board[tid];
+          const st = g.tile_states[tid];
+          const col = tile.group ? GROUP_COLORS[tile.group] : "#38bdf8";
+          const bStr = st.houses === 5 ? "🏨 Hotel" : st.houses > 0 ? `🏠 ×${st.houses}` : "Tanah kosong";
+          return `
+            <button type="button" class="choice-btn" data-card-target="${tid}" style="border-left:4px solid ${col}">
+              <div style="display:flex;align-items:center;gap:9px">
+                <span>${tileArtSvg(tile.art, 22)}</span>
+                <div>
+                  <div style="font-weight:800;font-size:0.88rem">${esc(tile.name)}</div>
+                  <div class="muted-xs">${bStr} • Harga ${formatCompact(tile.price || 0)}</div>
+                </div>
+              </div>
+              <span class="gold-label">Pilih →</span>
+            </button>`;
+        } else {
+          const pl = g.players[tid];
+          return `
+            <button type="button" class="choice-btn" data-card-target="${tid}">
+              <div style="display:flex;align-items:center;gap:10px">
+                <span class="chess-avatar" style="background:${pl.color};width:30px;height:30px">${chessSvg(pl.token_id, 16)}</span>
+                <div>
+                  <div style="font-weight:800;font-size:0.88rem">${esc(pl.name)}</div>
+                  <div class="muted-xs">Kas ${formatRp(pl.cash)}${pl.in_jail ? " • ⛓️ Di Penjara" : ""}</div>
+                </div>
+              </div>
+              <span class="gold-label">Pilih →</span>
+            </button>`;
+        }
+      })
+      .join("");
+
+    list.querySelectorAll("[data-card-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendAction({ type: "resolve_card_choice", target_id: Number(btn.dataset.cardTarget) });
+      });
+    });
+
+    modal.classList.remove("hidden");
   }
 
   function renderActionDock() {
@@ -1007,18 +1115,21 @@
 
     if (ph.phase === "awaiting_buy_decision") {
       const tile = g.board[ph.tile_id];
-      const price = tile.price || 0;
+      const basePrice = tile.price || 0;
+      const disc = cur.land_discount_pct || 0;
+      const price = disc > 0 ? Math.max(50_000, Math.floor((basePrice * (100 - disc)) / 100)) : basePrice;
       const baseRent = tile.rents ? tile.rents[0] : tile.kind === "transport" ? 250_000 : 0;
       const after = cur.cash - price;
       const swatch = tile.group ? GROUP_COLORS[tile.group] : "#38bdf8";
       const setCount = tile.group
         ? `${GROUP_TILES[tile.group].filter((tid) => g.tile_states[tid].owner === cur.id).length} dari ${GROUP_TILES[tile.group].length}`
         : tile.subtitle;
+      const discBadge = disc > 0 ? `<span class="discount-pill" style="background:#15803d">DISKON ${disc}%</span>` : "";
 
       left.innerHTML = `
         <div style="width:6px;height:40px;border-radius:4px;background:${swatch};flex-shrink:0"></div>
         <div>
-          <div style="font-weight:800;font-size:0.92rem">${esc(tile.name)} <span class="prop-status-pill">${esc(setCount)}</span></div>
+          <div style="font-weight:800;font-size:0.92rem">${discBadge}${esc(tile.name)} <span class="prop-status-pill">${esc(setCount)}</span></div>
           <div class="muted-xs">Harga: <strong>${formatRp(price)}</strong>${baseRent ? ` • Sewa: ${formatRp(baseRent)}` : ""} • Sisa Kas: <strong>${formatRp(after)}</strong></div>
         </div>`;
       if (isMyTurn) {
@@ -1036,6 +1147,39 @@
           },
           cur.cash < price
         );
+      }
+      return;
+    }
+
+    if (ph.phase === "awaiting_tax_decision") {
+      const targetP = g.players[ph.player_id];
+      const isTarget = ph.player_id === state.playerId;
+      left.innerHTML = `
+        <div>
+          <div style="font-weight:800;font-size:0.9rem">🛡️ ${esc(targetP.name)} Kena ${esc(ph.reason)} (${formatRp(ph.amount)})</div>
+          <div class="muted-xs">Kamu punya Kartu Pemutihan Pajak! Pakai untuk membatalkan pajak ini?</div>
+        </div>`;
+      if (isTarget) {
+        addDockBtn(right, `Bayar ${formatCompact(ph.amount)}`, "dock-btn-dark", "", () =>
+          sendAction({ type: "respond_tax", use_waiver: false })
+        );
+        addDockBtn(right, "🛡️ Pakai Pemutihan Pajak", "dock-btn-gold", "", () =>
+          sendAction({ type: "respond_tax", use_waiver: true })
+        );
+      }
+      return;
+    }
+
+    if (ph.phase === "awaiting_card_choice") {
+      const targetP = g.players[ph.player_id];
+      const isTarget = ph.player_id === state.playerId;
+      left.innerHTML = `
+        <div>
+          <div style="font-weight:800;font-size:0.9rem">${esc(ph.card_icon || "🎴")} ${esc(ph.card_title)} — ${esc(targetP.name)}</div>
+          <div class="muted-xs">${esc(ph.prompt)}</div>
+        </div>`;
+      if (isTarget) {
+        addDockBtn(right, "Pilih Target", "dock-btn-gold", "", () => renderCardChoiceModal());
       }
       return;
     }
@@ -1488,19 +1632,21 @@
       $("eventModal").classList.remove("hidden");
     } else if (popup.event === "card") {
       playCardFlip();
-      const isChance = popup.deck === "chance";
-      if (isChance) card.classList.add("chance-event");
-      const deckEl = $(isChance ? "deckChanceEl" : "deckChestEl");
+      const isPemutihan = popup.deck === "pemutihan";
+      card.classList.add(isPemutihan ? "pemutihan-event" : "penghitaman-event");
+      const deckEl = $(isPemutihan ? "deckPemutihanEl" : "deckPenghitamanEl");
       if (deckEl) {
         deckEl.classList.remove("deck-pulse");
         void deckEl.offsetWidth;
         deckEl.classList.add("deck-pulse");
       }
+      const badgeColor = isPemutihan ? "#86efac" : "#fca5a5";
       $("eventModalBody").innerHTML = `
-        <div class="event-big-icon">${isChance ? "✨" : "🏛️"}</div>
-        <div class="micro-label" style="text-align:center">${isChance ? "KARTU KESEMPATAN" : "KARTU DANA UMUM"} • ${esc(pname)}</div>
-        <h3 style="text-align:center;font-family:Georgia,serif;margin:8px 0;color:#f5d68a;font-size:1.2rem">${esc(popup.title)}</h3>
-        <p style="text-align:center;line-height:1.52;font-size:0.88rem">${esc(popup.text)}</p>`;
+        <div class="event-big-icon">${esc(popup.icon || (isPemutihan ? "✦" : "⚡"))}</div>
+        <div class="micro-label" style="text-align:center;color:${badgeColor}">DECK ${isPemutihan ? "PEMUTIHAN (POSITIF)" : "PENGHITAMAN (NEGATIF)"} • ${esc(pname)}</div>
+        <h3 style="text-align:center;font-family:Georgia,serif;margin:8px 0;color:${isPemutihan ? "#f5d68a" : "#fecaca"};font-size:1.22rem">${esc(popup.title)}</h3>
+        <p style="text-align:center;line-height:1.5;font-size:0.86rem;color:#e5eeec">${esc(popup.text)}</p>
+        ${popup.result_note ? `<div class="event-result-pill">${esc(popup.result_note)}</div>` : ""}`;
       $("eventModal").classList.remove("hidden");
     }
   }

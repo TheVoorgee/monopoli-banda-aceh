@@ -1,4 +1,5 @@
 use crate::board::{ColorGroup, TileKind, BOARD_SIZE, JAIL_BAIL};
+use crate::cards::CardEffect;
 use crate::game::{GameState, TradeStatus, TurnPhase};
 
 /// Menjalankan tepat 1 langkah keputusan Bot AI jika saat ini ada Bot yang perlu bertindak.
@@ -9,6 +10,23 @@ pub fn step_bot(game: &mut GameState) -> bool {
 
     match &game.phase {
         TurnPhase::Lobby | TurnPhase::Finished { .. } => false,
+        TurnPhase::AwaitingTaxDecision(t) => {
+            let pid = t.player_id;
+            if !game.players[pid].is_bot {
+                return false;
+            }
+            // Bot selalu memakai Kartu Pemutihan Pajak jika pajak >= Rp 500.000 atau kas menipis
+            let use_waiver = t.amount >= 500_000 || game.players[pid].cash < t.amount + 2_000_000;
+            game.respond_tax(pid, use_waiver).is_ok()
+        }
+        TurnPhase::AwaitingCardChoice(c) => {
+            let pid = c.player_id;
+            if !game.players[pid].is_bot || c.valid_targets.is_empty() {
+                return false;
+            }
+            let target = pick_bot_card_target(game, pid, c.effect, &c.valid_targets);
+            game.resolve_card_choice(pid, target).is_ok()
+        }
         TurnPhase::Auction(a) => {
             let Some(bidder_id) = a.active_bidder() else {
                 return false;
@@ -70,7 +88,7 @@ pub fn step_bot(game: &mut GameState) -> bool {
                 return false;
             }
             let tid = *tile_id;
-            let price = game.board[tid].purchase_price().unwrap_or(i64::MAX);
+            let price = game.effective_buy_price(pid, tid);
             if game.players[pid].cash >= price + 1_500_000 {
                 game.buy_property(pid).is_ok()
             } else {
@@ -92,6 +110,46 @@ pub fn step_bot(game: &mut GameState) -> bool {
             }
             game.end_turn(pid).is_ok()
         }
+    }
+}
+
+fn pick_bot_card_target(
+    game: &GameState,
+    pid: usize,
+    effect: CardEffect,
+    targets: &[usize],
+) -> usize {
+    match effect {
+        // Positif: pilih properti sewa tertinggi / harga tertinggi, atau lawan terkaya untuk Santet
+        CardEffect::InvestasiBerhasil | CardEffect::HargaTanahNaik | CardEffect::RenovasiGratis => {
+            *targets
+                .iter()
+                .max_by_key(|&&tid| game.calculate_rent(tid, pid, 7))
+                .unwrap_or(&targets[0])
+        }
+        CardEffect::SantetOrang => *targets
+            .iter()
+            .max_by_key(|&&oid| game.players[oid].cash)
+            .unwrap_or(&targets[0]),
+        CardEffect::MalaikatPenolong => targets
+            .iter()
+            .copied()
+            .find(|&oid| oid == pid)
+            .unwrap_or(targets[0]),
+        // Negatif: pilih properti paling murah / kerugian terkecil
+        CardEffect::GempaBumi
+        | CardEffect::KenaGusur
+        | CardEffect::KebakaranRumah
+        | CardEffect::JalanRusak => *targets
+            .iter()
+            .min_by_key(|&&tid| {
+                (
+                    game.tile_states[tid].houses,
+                    game.board[tid].purchase_price().unwrap_or(0),
+                )
+            })
+            .unwrap_or(&targets[0]),
+        _ => targets[0],
     }
 }
 

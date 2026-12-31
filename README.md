@@ -13,6 +13,7 @@ Game papan **Monopoli 3D Klasik 40 Petak** bertema kota **Banda Aceh** dengan en
   - **Upgrade Rumah & Hotel**: Wajib memiliki 1 set warna lengkap dan bangun secara merata bebas sampai Hotel; boleh upgrade kapan saja saat giliran sendiri walau belum jalan dan dari petak mana saja **kecuali saat di Penjara**.
   - **Sudut Kiri Atas — PETAK BONUS**: Mengklaim seluruh **Pot Bonus** (akumulasi pajak, denda, & tiket kapal Sabang, min Rp 500 Rb) + **1× Upgrade Rumah/Hotel GRATIS** jika punya 1 set warna lengkap.
   - **Sudut Kanan Atas — SABANG (Pulau Weh)**: Setiap mendarat wajib membayar **Tiket Kapal Rp 1.000.000 ke Bank** (mengisi Pot Bonus), terlepas siapa pemilik wilayah mana pun.
+  - **Deck PEMUTIHAN (17 Kartu Positif) & PENGHITAMAN (17 Kartu Negatif)**: Dua deck terpisah dengan *discard pile*, *auto-reshuffle*, *Keep Cards* (*Kartu Pemutihan Pajak*, *Bebas Penjara*), pemilihan target interaktif (*Investasi Berhasil, Renovasi Gratis, Harga Tanah Naik 2×, Santet Orang, Malaikat Penolong, Gempa Bumi, Kena Gusur, Kebakaran Rumah, Jalan Rusak*), efek durasi giliran (*Orang Dalam, Mati Lampu, Memuliakan Tamu, Diskon Beli Tanah 50%*), dan konfigurasi balancing terpusat (`CardConfig`).
   - **Menang & Lelang Bangkrut Diskon 70%**: Menang hanya saat semua pemain lain bangkrut. Seluruh aset pemain bangkrut masuk ke Bank dan langsung dilelang **paket sebaris** (per sisi papan) dengan harga awal **diskon 70%**.
 
 ## Cara Menjalankan

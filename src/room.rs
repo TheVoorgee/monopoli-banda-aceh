@@ -63,6 +63,12 @@ pub enum ClientMsg {
     PayDebt,
     DeclareBankruptcy,
     EndTurn,
+    ResolveCardChoice {
+        target_id: usize,
+    },
+    RespondTax {
+        use_waiver: bool,
+    },
     ProposeTrade {
         to_player: usize,
         offer_cash: i64,

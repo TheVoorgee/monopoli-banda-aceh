@@ -253,9 +253,10 @@
                   <circle cx="100" cy="108" r="24" fill="none" stroke="#d8ab4c" stroke-width="1" stroke-dasharray="4 4"/>
                 </svg>
 
-                <div class="deck-stack deck-chest" id="deckChestEl" title="Dek Kartu Dana Umum Banda Aceh">
-                  <div class="deck-badge">🏛️</div>
-                  <div class="deck-title">DANA UMUM</div>
+                <div class="deck-stack deck-pemutihan" id="deckPemutihanEl" title="Deck PEMUTIHAN (17 Kartu Positif)">
+                  <div class="deck-badge">✦</div>
+                  <div class="deck-title">PEMUTIHAN</div>
+                  <div class="deck-count" id="deckPemutihanCount">17</div>
                 </div>
 
                 <div class="center-plaque">
@@ -268,9 +269,10 @@
                   <div class="die-3d" id="die2"></div>
                 </div>
 
-                <div class="deck-stack deck-chance" id="deckChanceEl" title="Dek Kartu Kesempatan Tuah Kuta Raja">
-                  <div class="deck-badge">?</div>
-                  <div class="deck-title">KESEMPATAN</div>
+                <div class="deck-stack deck-penghitaman" id="deckPenghitamanEl" title="Deck PENGHITAMAN (17 Kartu Negatif)">
+                  <div class="deck-badge">⚡</div>
+                  <div class="deck-title">PENGHITAMAN</div>
+                  <div class="deck-count" id="deckPenghitamanCount">17</div>
                 </div>
 
                 <div id="centerStatusPill" class="center-status-pill">
@@ -377,6 +379,16 @@
       </div>
     </div>
 
+    <!-- ===== INTERACTIVE CARD TARGET CHOICE MODAL ===== -->
+    <div id="cardChoiceModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div id="cardChoiceCard" class="modal-card choice-modal-card">
+        <div id="cardChoiceHeader" class="choice-header"></div>
+        <p id="cardChoicePrompt" class="muted-xs" style="margin:8px 0 12px;font-size:0.84rem;line-height:1.45"></p>
+        <div id="cardChoiceList" class="choice-grid"></div>
+      </div>
+    </div>
+
     <!-- ===== 3D FLIP CARD / SABANG / BONUS POPUP MODAL ===== -->
     <div id="eventModal" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-backdrop" data-close="eventModal"></div>
@@ -413,6 +425,8 @@
           <li><strong>Upgrade Rumah &amp; Hotel:</strong> Harus punya <strong>1 set warna lengkap</strong> (contoh: Gampong Jawa + Alue Naga), bangun secara merata bebas terus sampai Hotel. Boleh upgrade saat giliran sendiri walau belum kocok dadu dan dari petak mana saja <strong>kecuali saat di Penjara</strong>.</li>
           <li><strong>Sudut Kiri Atas — PETAK BONUS:</strong> Menerima seluruh <strong>Pot Bonus</strong> (minimal Rp 500 Rb) + <strong>1× Upgrade Gratis</strong> jika memiliki set warna lengkap.</li>
           <li><strong>Sudut Kanan Atas — SABANG (Pulau Weh):</strong> Setiap mendarat wajib bayar <strong>Tiket Kapal Rp 1.000.000 ke Bank</strong> (mengisi Pot Bonus), terlepas siapa pemilik wilayah mana pun.</li>
+          <li><strong>Deck PEMUTIHAN (17 Kartu Positif):</strong> Berisi keuntungan, diskon beli tanah 50%, Orang Dalam bebas sewa, Renovasi Gratis, Harga Tanah Naik 2×, Santet Orang, dan kartu simpan (<em>Kartu Pemutihan Pajak</em> &amp; <em>Bebas Penjara</em>).</li>
+          <li><strong>Deck PENGHITAMAN (17 Kartu Negatif):</strong> Berisi tilang Simpang 5, Bayar Ormas, Kena Razia dadu, Memuliakan Tamu, Gempa Bumi, Mati Lampu, Kena Gusur, Jalan Rusak 2 putaran, Pajak Mendadak, dan ujian hidup lainnya!</li>
           <li><strong>Menang &amp; Lelang Bangkrut 70%:</strong> Menang hanya saat semua lawan bangkrut. Aset pemain bangkrut masuk ke Bank dan langsung dilelang <strong>paket sebaris</strong> mulai harga murah (<strong>diskon 70%</strong>)!</li>
         </ul>
       </div>

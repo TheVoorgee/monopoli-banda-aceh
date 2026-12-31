@@ -268,6 +268,12 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         ClientMsg::PayDebt => r.game.pay_debt(pid),
                         ClientMsg::DeclareBankruptcy => r.game.declare_bankruptcy(pid),
                         ClientMsg::EndTurn => r.game.end_turn(pid),
+                        ClientMsg::ResolveCardChoice { target_id } => {
+                            r.game.resolve_card_choice(pid, target_id)
+                        }
+                        ClientMsg::RespondTax { use_waiver } => {
+                            r.game.respond_tax(pid, use_waiver)
+                        }
                         ClientMsg::ProposeTrade {
                             to_player,
                             offer_cash,
