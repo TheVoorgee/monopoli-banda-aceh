@@ -209,23 +209,26 @@
     });
   }
 
-  // ---------- Format Helpers ----------
-  function formatRp(n) {
+  // ---------- Format Helpers (Ringkas pakai simbol 'k', contoh: 100k, 1.500k, 15.000k) ----------
+  function formatKNumber(n) {
     const val = Number(n || 0);
+    if (val === 0) return "0";
     const neg = val < 0;
     const abs = Math.abs(Math.round(val));
-    const str = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return (neg ? "-Rp " : "Rp ") + str;
+    if (abs >= 1_000) {
+      const kVal = Math.round(abs / 1_000);
+      const str = kVal.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return (neg ? "-" : "") + str + "k";
+    }
+    return (neg ? "-" : "") + String(abs);
+  }
+
+  function formatRp(n) {
+    return formatKNumber(n);
   }
 
   function formatCompact(n) {
-    const abs = Math.abs(Number(n || 0));
-    if (abs >= 1_000_000) {
-      const jt = abs / 1_000_000;
-      return (Number.isInteger(jt) ? jt : jt.toFixed(1).replace(".", ",")) + " Jt";
-    }
-    if (abs >= 1_000) return Math.round(abs / 1_000) + " Rb";
-    return String(abs);
+    return formatKNumber(n);
   }
 
   function esc(str) {
@@ -791,7 +794,7 @@
       } else {
         renderDieFace($("die1"), 5);
         renderDieFace($("die2"), 4);
-        $("centerStatusPill").textContent = "⛵ Sabang (Kanan Atas) Rp 1 Jt • 🎁 Bonus (Kiri Atas)";
+        $("centerStatusPill").textContent = "⛵ Sabang (Kanan Atas) 1.000k • 🎁 Bonus (Kiri Atas)";
       }
     }
 
@@ -835,7 +838,7 @@
             <div class="tile-name" style="font-size:0.74rem;color:#14532d">MULAI</div>
             <div style="font-size:1.35rem;line-height:1;color:#16a34a;font-weight:900">←</div>
           </div>
-          <div class="corner-banner">+Rp 2 JT</div>`;
+          <div class="corner-banner">+2.000k</div>`;
       } else if (tile.kind === "jail") {
         el.innerHTML = `
           <div class="corner-body">
@@ -844,7 +847,7 @@
           </div>
           <div class="corner-banner">HANYA LEWAT</div>`;
       } else if (tile.kind === "bonus") {
-        const potTxt = g ? formatCompact(g.bonus_pot) : "500 Rb";
+        const potTxt = g ? formatCompact(g.bonus_pot) : "500k";
         el.innerHTML = `
           <div class="corner-body">
             <div class="tile-art">${tileArtSvg("bonus", 24)}</div>
@@ -859,7 +862,7 @@
             <div class="tile-name">SABANG</div>
             <div class="corner-sub">Pulau Weh</div>
           </div>
-          <div class="corner-banner">TIKET 1 JT → BANK</div>`;
+          <div class="corner-banner">TIKET 1.000k → BANK</div>`;
       } else {
         let bandHtml = "";
         if (tile.kind === "property") {
@@ -1211,7 +1214,7 @@
         if (cur.in_jail) {
           addDockBtn(
             right,
-            "Tebus 500 Rb",
+            "Tebus 500k",
             "dock-btn-dark",
             "",
             () => sendAction({ type: "pay_jail_bail" }),
@@ -1325,21 +1328,28 @@
 
       if (activeId === state.playerId) {
         const me = g.players[state.playerId];
+        const minBidK = Math.max(100, Math.round(minBid / 1000));
+        const wrap = document.createElement("div");
+        wrap.className = "dock-bid-wrap";
         const inp = document.createElement("input");
         inp.id = "bidInput";
         inp.type = "number";
         inp.className = "dock-auction-input";
-        inp.min = String(minBid);
-        inp.step = "100000";
-        inp.value = String(minBid);
-        right.appendChild(inp);
+        inp.min = String(minBidK);
+        inp.step = "100";
+        inp.value = String(minBidK);
+        const suf = document.createElement("span");
+        suf.textContent = "k";
+        wrap.appendChild(inp);
+        wrap.appendChild(suf);
+        right.appendChild(wrap);
 
         addDockBtn(
           right,
           "Tawar",
           "dock-btn-gold",
           "",
-          () => sendAction({ type: "place_bid", amount: Number(inp.value) }),
+          () => sendAction({ type: "place_bid", amount: Math.round(Number(inp.value) * 1000) }),
           me.cash < minBid
         );
         addDockBtn(right, "Mundur", "dock-btn-dark", "", () =>
@@ -1517,16 +1527,16 @@
       tableHtml = `
         <table class="deed-table">
           <tr><td>Harga Beli</td><td>${formatRp(tile.price)}</td></tr>
-          <tr><td>1 / 2 Transportasi</td><td>Rp 250 Rb / Rp 500 Rb</td></tr>
-          <tr><td>3 / 4 Transportasi</td><td>Rp 1 Jt / Rp 2 Jt</td></tr>
+          <tr><td>1 / 2 Transportasi</td><td>250k / 500k</td></tr>
+          <tr><td>3 / 4 Transportasi</td><td>1.000k / 2.000k</td></tr>
           <tr><td>Nilai Gadai</td><td>${formatRp(tile.mortgage)}</td></tr>
         </table>`;
     } else if (tile.kind === "utility") {
       tableHtml = `
         <table class="deed-table">
           <tr><td>Harga Beli</td><td>${formatRp(tile.price)}</td></tr>
-          <tr><td>1 Utilitas</td><td>4× dadu × Rp 10.000</td></tr>
-          <tr><td>2 Utilitas (PDAM + PLN)</td><td>10× dadu × Rp 10.000</td></tr>
+          <tr><td>1 Utilitas</td><td>4× dadu × 10k</td></tr>
+          <tr><td>2 Utilitas (PDAM + PLN)</td><td>10× dadu × 10k</td></tr>
           <tr><td>Nilai Gadai</td><td>${formatRp(tile.mortgage)}</td></tr>
         </table>`;
     } else if (tile.kind === "sabang") {
@@ -1698,10 +1708,10 @@
     sendAction({
       type: "propose_trade",
       to_player: state.tradeTargetId,
-      offer_cash: Math.max(0, Number($("tradeOfferCash").value || 0)),
+      offer_cash: Math.max(0, Math.round(Number($("tradeOfferCash").value || 0) * 1000)),
       offer_tiles: Array.from($("tradeOfferTiles").querySelectorAll("input:checked")).map((i) => Number(i.value)),
       offer_jail_cards: Math.max(0, Number($("tradeOfferJail").value || 0)),
-      request_cash: Math.max(0, Number($("tradeRequestCash").value || 0)),
+      request_cash: Math.max(0, Math.round(Number($("tradeRequestCash").value || 0) * 1000)),
       request_tiles: Array.from($("tradeRequestTiles").querySelectorAll("input:checked")).map((i) => Number(i.value)),
       request_jail_cards: Math.max(0, Number($("tradeRequestJail").value || 0)),
     });

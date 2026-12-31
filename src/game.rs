@@ -588,7 +588,7 @@ impl GameState {
                     self.push_log(
                         "jail",
                         format!(
-                            "{pname} melempar ({d1} + {d2}) pada giliran ke-3 di Penjara. Wajib bayar denda Rp 500.000 dan bergerak!"
+                            "{pname} melempar ({d1} + {d2}) pada giliran ke-3 di Penjara. Wajib bayar denda Rp 500k dan bergerak!"
                         ),
                     );
                     self.charge_player(
@@ -656,7 +656,7 @@ impl GameState {
             return Err("Kamu tidak sedang di dalam Penjara.".into());
         }
         if self.players[player_id].cash < JAIL_BAIL {
-            return Err("Uang tunai tidak cukup untuk bayar tebusan Rp 500.000.".into());
+            return Err("Uang tunai tidak cukup untuk bayar tebusan Rp 500k.".into());
         }
         self.players[player_id].cash -= JAIL_BAIL;
         self.bonus_pot += JAIL_BAIL;
@@ -665,7 +665,7 @@ impl GameState {
         let pname = self.players[player_id].name.clone();
         self.push_log(
             "jail",
-            format!("{pname} membayar tebusan Rp 500.000 (masuk ke Pot Bonus) dan bebas dari Penjara!"),
+            format!("{pname} membayar tebusan Rp 500k (masuk ke Pot Bonus) dan bebas dari Penjara!"),
         );
         Ok(())
     }
@@ -712,13 +712,13 @@ impl GameState {
             self.push_log(
                 "money",
                 format!(
-                    "{pname} menyelesaikan putaran pertama & menerima gaji Rp 2.000.000! Sekarang sudah boleh membeli tanah."
+                    "{pname} menyelesaikan putaran pertama & menerima gaji Rp 2.000k! Sekarang sudah boleh membeli tanah."
                 ),
             );
         } else {
             self.push_log(
                 "money",
-                format!("{pname} melewati MULAI dan menerima gaji Rp 2.000.000."),
+                format!("{pname} melewati MULAI dan menerima gaji Rp 2.000k."),
             );
         }
     }
@@ -1264,7 +1264,7 @@ impl GameState {
                 self.players[player_id].position = START_TILE;
                 self.record_move(player_id, old_pos, START_TILE, false);
                 self.grant_start_payday(player_id);
-                result_note = "Berpindah ke petak MULAI dan menerima gaji Rp 2.000.000!".into();
+                result_note = "Berpindah ke petak MULAI dan menerima gaji Rp 2.000k!".into();
             }
             CardEffect::OrangDalam => {
                 // 2 => tetap aktif saat giliran sendiri berikutnya (berkurang 1 di awal giliran berikut -> 1)
@@ -2086,7 +2086,7 @@ impl GameState {
         let price = self.board[tile_id].purchase_price().unwrap_or(0);
         self.push_log(
             "info",
-            format!("🔨 {tname} tidak dibeli — WAJIB DILELANG! Penawaran mulai dari Rp 100.000."),
+            format!("🔨 {tname} tidak dibeli — WAJIB DILELANG! Penawaran mulai dari Rp 100k."),
         );
         self.phase = TurnPhase::Auction(AuctionState {
             tile_ids: vec![tile_id],
@@ -2941,10 +2941,19 @@ impl GameState {
 }
 
 pub fn format_rp(amount: i64) -> String {
+    if amount == 0 {
+        return "0".into();
+    }
     let neg = amount < 0;
-    let abs_str = amount.abs().to_string();
+    let abs = amount.abs();
+    let (val, suffix) = if abs >= 1_000 {
+        (abs / 1_000, "k")
+    } else {
+        (abs, "")
+    };
+    let s = val.to_string();
     let mut out = String::new();
-    for (i, ch) in abs_str.chars().rev().enumerate() {
+    for (i, ch) in s.chars().rev().enumerate() {
         if i > 0 && i % 3 == 0 {
             out.push('.');
         }
@@ -2952,9 +2961,9 @@ pub fn format_rp(amount: i64) -> String {
     }
     let formatted: String = out.chars().rev().collect();
     if neg {
-        format!("-Rp {formatted}")
+        format!("-{formatted}{suffix}")
     } else {
-        format!("Rp {formatted}")
+        format!("{formatted}{suffix}")
     }
 }
 

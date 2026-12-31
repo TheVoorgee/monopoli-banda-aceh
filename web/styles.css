@@ -1853,15 +1853,52 @@ html, body {
 }
 .step-btn:hover { background: rgba(216, 171, 76, 0.15); color: var(--gold-bright); }
 
+.cash-k-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.cash-k-wrap span {
+  color: var(--gold);
+  font-weight: 900;
+  font-size: 0.9rem;
+  padding-right: 4px;
+}
+
 .cash-stepper input {
   width: 100%;
   background: transparent;
   border: none;
-  text-align: center;
+  text-align: right;
   color: var(--gold-bright);
   font-weight: 900;
   font-size: 0.92rem;
   outline: none;
+}
+
+.dock-bid-wrap {
+  display: inline-flex;
+  align-items: center;
+  background: #081216;
+  border: 1px solid rgba(216, 171, 76, 0.5);
+  border-radius: 9px;
+  padding-right: 8px;
+}
+
+.dock-bid-wrap span {
+  color: var(--gold);
+  font-weight: 900;
+  font-size: 0.85rem;
+}
+
+.dock-bid-wrap .dock-auction-input {
+  width: 82px;
+  border: none;
+  background: transparent;
+  text-align: right;
+  padding: 9px 3px 9px 8px;
 }
 
 .jail-card-row {

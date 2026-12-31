@@ -96,7 +96,7 @@
           <span class="sabang-dot">⛵</span>
           <div>
             <strong>Sabang (Kanan Atas) &amp; Bonus (Kiri Atas)</strong><br />
-            Mendarat di Sabang bayar tiket kapal <strong>Rp 1 Jt</strong> → mengisi Pot Bonus!
+            Mendarat di Sabang bayar tiket kapal <strong>1.000k</strong> → mengisi Pot Bonus!
           </div>
         </div>
 
@@ -164,7 +164,7 @@
           <div class="hud-pill" id="hudRoundPill">Putaran 1</div>
           <div class="hud-pill pot-pill" id="hudPotPill" title="Akumulasi Pot Petak Bonus (Kiri Atas)">
             <span>🎁</span>
-            <strong id="hudPotAmount">Rp 500 Rb</strong>
+            <strong id="hudPotAmount">500k</strong>
           </div>
         </div>
 
@@ -277,7 +277,7 @@
                 </div>
 
                 <div id="centerStatusPill" class="center-status-pill">
-                  ⛵ Sabang (Kanan Atas) → Tiket Rp 1 Jt • 🎁 Bonus (Kiri Atas)
+                  ⛵ Sabang (Kanan Atas) → Tiket 1.000k • 🎁 Bonus (Kiri Atas)
                 </div>
               </div>
             </div>
@@ -340,11 +340,11 @@
           <div class="trade-col">
             <div class="micro-label">KAMU BERI</div>
             <div id="tradeOfferTiles" class="trade-tile-picker"></div>
-            <div class="micro-label" style="margin-top:8px">UANG TUNAI</div>
+            <div class="micro-label" style="margin-top:8px">UANG TUNAI (dalam k)</div>
             <div class="cash-stepper">
-              <button type="button" class="step-btn" data-cash-step="offer" data-delta="-100000">−</button>
-              <input id="tradeOfferCash" type="number" min="0" step="100000" value="0" />
-              <button type="button" class="step-btn" data-cash-step="offer" data-delta="100000">＋</button>
+              <button type="button" class="step-btn" data-cash-step="offer" data-delta="-100">−</button>
+              <div class="cash-k-wrap"><input id="tradeOfferCash" type="number" min="0" step="100" value="0" /><span>k</span></div>
+              <button type="button" class="step-btn" data-cash-step="offer" data-delta="100">＋</button>
             </div>
             <div class="jail-card-row">
               <span class="muted-xs">Kartu Bebas Penjara:</span>
@@ -357,11 +357,11 @@
           <div class="trade-col">
             <div class="micro-label" id="tradeTargetColLabel">LAWAN BERI</div>
             <div id="tradeRequestTiles" class="trade-tile-picker"></div>
-            <div class="micro-label" style="margin-top:8px">UANG TUNAI</div>
+            <div class="micro-label" style="margin-top:8px">UANG TUNAI (dalam k)</div>
             <div class="cash-stepper">
-              <button type="button" class="step-btn" data-cash-step="request" data-delta="-100000">−</button>
-              <input id="tradeRequestCash" type="number" min="0" step="100000" value="0" />
-              <button type="button" class="step-btn" data-cash-step="request" data-delta="100000">＋</button>
+              <button type="button" class="step-btn" data-cash-step="request" data-delta="-100">−</button>
+              <div class="cash-k-wrap"><input id="tradeRequestCash" type="number" min="0" step="100" value="0" /><span>k</span></div>
+              <button type="button" class="step-btn" data-cash-step="request" data-delta="100">＋</button>
             </div>
             <div class="jail-card-row">
               <span class="muted-xs">Kartu Bebas Penjara:</span>
@@ -421,14 +421,14 @@
         <button class="modal-close" data-close="rulesModal" aria-label="Tutup">✕</button>
         <h3 class="modal-heading">📜 Aturan Monopoli Banda Aceh</h3>
         <ul class="rules-list">
-          <li><strong>1 Putaran Dulu (Gajian):</strong> Pemain baru boleh membeli tanah setelah melewati <em>MULAI</em> minimal 1× (+Rp 2.000.000). Sebelum itu, tanah kosong dilewati saja.</li>
+          <li><strong>1 Putaran Dulu (Gajian):</strong> Pemain baru boleh membeli tanah setelah melewati <em>MULAI</em> minimal 1× (+2.000k). Sebelum itu, tanah kosong dilewati saja.</li>
           <li><strong>Kepemilikan &amp; Wajib Lelang:</strong> Tanah yang sudah dibeli tidak bisa diambil alih paksa — hanya bisa ditawar lewat <strong>Trade</strong>. Tanah kosong yang tidak dibeli <strong>wajib dilelang</strong>.</li>
           <li><strong>Upgrade Rumah &amp; Hotel:</strong> Harus punya <strong>1 set warna lengkap</strong> (contoh: Gampong Jawa + Alue Naga), bangun secara merata bebas terus sampai Hotel. Boleh upgrade saat giliran sendiri walau belum kocok dadu dan dari petak mana saja <strong>kecuali saat di Penjara</strong>.</li>
-          <li><strong>Sudut Kiri Atas — PETAK BONUS:</strong> Menerima seluruh <strong>Pot Bonus</strong> (minimal Rp 500 Rb) + <strong>1× Upgrade Gratis</strong> jika memiliki set warna lengkap.</li>
-          <li><strong>Sudut Kanan Atas — SABANG (Pulau Weh):</strong> Setiap mendarat wajib bayar <strong>Tiket Kapal Rp 1.000.000 ke Bank</strong> (mengisi Pot Bonus), terlepas siapa pemilik wilayah mana pun.</li>
+          <li><strong>Sudut Kiri Atas — PETAK BONUS:</strong> Menerima seluruh <strong>Pot Bonus</strong> (minimal 500k) + <strong>1× Upgrade Gratis</strong> jika memiliki set warna lengkap.</li>
+          <li><strong>Sudut Kanan Atas — SABANG (Pulau Weh):</strong> Setiap mendarat wajib bayar <strong>Tiket Kapal 1.000k ke Bank</strong> (mengisi Pot Bonus), terlepas siapa pemilik wilayah mana pun.</li>
           <li><strong>Deck PEMUTIHAN (17 Kartu Positif):</strong> Berisi keuntungan, diskon beli tanah 50%, Orang Dalam bebas sewa, Renovasi Gratis, Harga Tanah Naik 2×, Santet Orang, dan kartu simpan (<em>Kartu Pemutihan Pajak</em> &amp; <em>Bebas Penjara</em>).</li>
           <li><strong>Deck PENGHITAMAN (17 Kartu Negatif):</strong> Berisi tilang Simpang 5, Bayar Ormas, Kena Razia dadu, Memuliakan Tamu, Gempa Bumi, Mati Lampu, Kena Gusur, Jalan Rusak 2 putaran, Pajak Mendadak, dan ujian hidup lainnya!</li>
-          <li><strong>🦺 Tukang Parkir Mendadak:</strong> Ada peluang kecil (<strong>4%</strong>) di petak mana pun kamu mendarat untuk tiba-tiba disambut pluit tukang parkir (bayar santai <strong>Rp 50.000</strong>, tidak bikin bangkrut).</li>
+          <li><strong>🦺 Tukang Parkir Mendadak:</strong> Ada peluang kecil (<strong>4%</strong>) di petak mana pun kamu mendarat untuk tiba-tiba disambut pluit tukang parkir (bayar santai <strong>50k</strong>, tidak bikin bangkrut).</li>
           <li><strong>Menang &amp; Lelang Bangkrut 70%:</strong> Menang hanya saat semua lawan bangkrut. Aset pemain bangkrut masuk ke Bank dan langsung dilelang <strong>paket sebaris</strong> mulai harga murah (<strong>diskon 70%</strong>)!</li>
         </ul>
       </div>
