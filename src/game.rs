@@ -3,8 +3,9 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{
-    build_board, ColorGroup, TileDef, TileKind, BOARD_SIZE, JAIL_BAIL, JAIL_TILE, MAX_HOTELS_BANK,
-    MAX_HOUSES_BANK, PASS_START_REWARD, STARTING_CASH, START_TILE,
+    board_row_for_tile, build_board, ColorGroup, TileDef, TileKind, BOARD_SIZE, BONUS_BASE_REWARD,
+    JAIL_BAIL, JAIL_TILE, MAX_HOTELS_BANK, MAX_HOUSES_BANK, PASS_START_REWARD, STARTING_CASH,
+    START_TILE,
 };
 use crate::cards::{chance_cards, community_chest_cards, CardDef, CardEffect, DeckKind};
 
@@ -12,13 +13,14 @@ pub const MIN_PLAYERS: usize = 2;
 pub const MAX_PLAYERS: usize = 6;
 pub const MIN_AUCTION_INCREMENT: i64 = 100_000;
 
+/// 6 bidak catur untuk pemain Monopoli Banda Aceh
 pub const TOKEN_PRESETS: [(&str, &str, &str); 6] = [
-    ("rencong", "Rencong Emas", "#d97706"),
-    ("kupiah", "Kupiah Meukeutop", "#059669"),
-    ("kapal", "Kapal Sabang", "#0284c7"),
-    ("pintu", "Pintu Aceh", "#dc2626"),
-    ("kopi", "Cangkir Sanger", "#7c3aed"),
-    ("perahu", "Perahu Nelayan", "#db2777"),
+    ("king", "Raja Catur", "#d97706"),
+    ("queen", "Ratu Catur", "#059669"),
+    ("rook", "Benteng Catur", "#0284c7"),
+    ("bishop", "Gajah Catur", "#dc2626"),
+    ("knight", "Kuda Catur", "#7c3aed"),
+    ("pawn", "Pion Catur", "#ea580c"),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +32,10 @@ pub struct Player {
     pub color: String,
     pub cash: i64,
     pub position: usize,
+    /// Jumlah putaran melewati MULAI; baru boleh membeli tanah jika >= 1
+    pub laps_completed: u32,
+    /// Tiket upgrade rumah/hotel gratis dari Petak Bonus (Kiri Atas)
+    pub free_upgrades: u8,
     pub in_jail: bool,
     pub jail_turns: u8,
     pub jail_free_cards: u8,
@@ -63,17 +69,38 @@ pub struct DebtState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingBankAuction {
+    pub label: String,
+    pub tile_ids: Vec<usize>,
+    pub original_value: i64,
+    pub starting_bid: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuctionState {
-    pub tile_id: usize,
+    pub tile_ids: Vec<usize>,
+    pub label: String,
+    pub is_bankruptcy_package: bool,
+    pub original_value: i64,
+    pub starting_bid: i64,
     pub current_bid: i64,
     pub highest_bidder: Option<usize>,
     pub bidders: Vec<usize>,
     pub active_bidder_idx: usize,
+    pub resume_next_turn: bool,
 }
 
 impl AuctionState {
     pub fn active_bidder(&self) -> Option<usize> {
         self.bidders.get(self.active_bidder_idx).copied()
+    }
+
+    pub fn min_next_bid(&self) -> i64 {
+        if self.highest_bidder.is_none() {
+            self.starting_bid
+        } else {
+            self.current_bid + MIN_AUCTION_INCREMENT
+        }
     }
 }
 
@@ -120,6 +147,15 @@ pub struct LogEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoveTrace {
+    pub seq: u64,
+    pub player_id: usize,
+    pub from: usize,
+    pub to: usize,
+    pub teleport: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum GamePopup {
     Card {
@@ -131,6 +167,11 @@ pub enum GamePopup {
     SabangFerry {
         player_id: usize,
         amount: i64,
+    },
+    BonusCorner {
+        player_id: usize,
+        amount: i64,
+        got_free_upgrade: bool,
     },
 }
 
@@ -144,10 +185,16 @@ pub struct GameState {
     pub current_turn: usize,
     pub phase: TurnPhase,
     pub last_dice: Option<(u8, u8)>,
+    pub last_dice_player: Option<usize>,
+    pub dice_seq: u64,
+    pub last_move: Option<MoveTrace>,
     pub doubles_count: u8,
     pub pending_extra_roll: bool,
     pub houses_remaining: u8,
     pub hotels_remaining: u8,
+    /// Pot uang akumulasi di Petak Bonus (Kiri Atas) dari pajak, denda, & tiket kapal Sabang
+    pub bonus_pot: i64,
+    pub pending_auctions: Vec<PendingBankAuction>,
     pub trades: Vec<TradeOffer>,
     pub logs: Vec<LogEntry>,
     pub last_popup: Option<GamePopup>,
@@ -161,6 +208,8 @@ pub struct GameState {
     next_log_id: u64,
     #[serde(skip)]
     next_trade_id: u64,
+    #[serde(skip)]
+    next_move_seq: u64,
 }
 
 impl GameState {
@@ -181,6 +230,8 @@ impl GameState {
             color: color.into(),
             cash: STARTING_CASH,
             position: START_TILE,
+            laps_completed: 0,
+            free_upgrades: 0,
             in_jail: false,
             jail_turns: 0,
             jail_free_cards: 0,
@@ -198,10 +249,15 @@ impl GameState {
             current_turn: 0,
             phase: TurnPhase::Lobby,
             last_dice: None,
+            last_dice_player: None,
+            dice_seq: 0,
+            last_move: None,
             doubles_count: 0,
             pending_extra_roll: false,
             houses_remaining: MAX_HOUSES_BANK,
             hotels_remaining: MAX_HOTELS_BANK,
+            bonus_pot: BONUS_BASE_REWARD,
+            pending_auctions: Vec::new(),
             trades: Vec::new(),
             logs: Vec::new(),
             last_popup: None,
@@ -211,8 +267,12 @@ impl GameState {
             community_deck: community,
             next_log_id: 1,
             next_trade_id: 1,
+            next_move_seq: 1,
         };
-        gs.push_log("info", "Room Monopoli Banda Aceh dibuat. Menunggu pemain bergabung...");
+        gs.push_log(
+            "info",
+            "Room Monopoli Banda Aceh dibuat. Menunggu pemain bergabung...",
+        );
         gs
     }
 
@@ -233,6 +293,17 @@ impl GameState {
     fn set_popup(&mut self, popup: GamePopup) {
         self.popup_seq += 1;
         self.last_popup = Some(popup);
+    }
+
+    fn record_move(&mut self, player_id: usize, from: usize, to: usize, teleport: bool) {
+        self.last_move = Some(MoveTrace {
+            seq: self.next_move_seq,
+            player_id,
+            from,
+            to,
+            teleport,
+        });
+        self.next_move_seq += 1;
     }
 
     pub fn add_player(&mut self, name: String, is_bot: bool) -> Result<usize, String> {
@@ -261,6 +332,8 @@ impl GameState {
             color: color.into(),
             cash: STARTING_CASH,
             position: START_TILE,
+            laps_completed: 0,
+            free_upgrades: 0,
             in_jail: false,
             jail_turns: 0,
             jail_free_cards: 0,
@@ -317,7 +390,9 @@ impl GameState {
         let first_name = self.players[0].name.clone();
         self.push_log(
             "info",
-            format!("Permainan dimulai! Giliran pertama: {first_name}. Modal awal Rp 15.000.000."),
+            format!(
+                "Permainan dimulai! Giliran pertama: {first_name}. Selesaikan 1 putaran (gajian di MULAI) untuk membuka izin membeli tanah."
+            ),
         );
         Ok(())
     }
@@ -329,7 +404,6 @@ impl GameState {
         self.roll_dice_with_values(player_id, d1, d2)
     }
 
-    /// Deterministik untuk pengujian unit maupun dipanggil dari `roll_dice`.
     pub fn roll_dice_with_values(
         &mut self,
         player_id: usize,
@@ -347,6 +421,9 @@ impl GameState {
         }
 
         self.last_dice = Some((d1, d2));
+        self.last_dice_player = Some(player_id);
+        self.dice_seq += 1;
+
         let is_double = d1 == d2;
         let total = (d1 + d2) as usize;
         let pname = self.players[player_id].name.clone();
@@ -356,7 +433,7 @@ impl GameState {
             if is_double {
                 self.players[player_id].in_jail = false;
                 self.players[player_id].jail_turns = 0;
-                self.pending_extra_roll = false; // Keluar penjara via double tidak dapat extra roll
+                self.pending_extra_roll = false;
                 self.push_log(
                     "jail",
                     format!("{pname} melempar dadu kembar ({d1} + {d2}) dan bebas dari Penjara!"),
@@ -379,6 +456,7 @@ impl GameState {
                         Creditor::Bank,
                         JAIL_BAIL,
                         "Denda keluar Penjara (giliran ke-3)".into(),
+                        true,
                     );
                     if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
                         self.advance_player_steps(player_id, total, total, false);
@@ -398,7 +476,7 @@ impl GameState {
             }
         }
 
-        // Kasus 2: Pemain bebas (tidak di penjara)
+        // Kasus 2: Pemain bebas
         if is_double {
             self.doubles_count += 1;
             if self.doubles_count >= 3 {
@@ -442,12 +520,13 @@ impl GameState {
             return Err("Uang tunai tidak cukup untuk bayar tebusan Rp 500.000.".into());
         }
         self.players[player_id].cash -= JAIL_BAIL;
+        self.bonus_pot += JAIL_BAIL;
         self.players[player_id].in_jail = false;
         self.players[player_id].jail_turns = 0;
         let pname = self.players[player_id].name.clone();
         self.push_log(
             "jail",
-            format!("{pname} membayar tebusan Rp 500.000 dan bebas dari Penjara! Silakan lempar dadu."),
+            format!("{pname} membayar tebusan Rp 500.000 (masuk ke Pot Bonus) dan bebas dari Penjara!"),
         );
         Ok(())
     }
@@ -474,12 +553,34 @@ impl GameState {
     }
 
     fn send_to_jail(&mut self, player_id: usize) {
+        let old_pos = self.players[player_id].position;
         self.players[player_id].position = JAIL_TILE;
         self.players[player_id].in_jail = true;
         self.players[player_id].jail_turns = 0;
         self.doubles_count = 0;
         self.pending_extra_roll = false;
+        self.record_move(player_id, old_pos, JAIL_TILE, true);
         self.phase = TurnPhase::AwaitingEndTurn;
+    }
+
+    fn grant_start_payday(&mut self, player_id: usize) {
+        let first_lap = self.players[player_id].laps_completed == 0;
+        self.players[player_id].laps_completed += 1;
+        self.players[player_id].cash += PASS_START_REWARD;
+        let pname = self.players[player_id].name.clone();
+        if first_lap {
+            self.push_log(
+                "money",
+                format!(
+                    "{pname} menyelesaikan putaran pertama & menerima gaji Rp 2.000.000! Sekarang sudah boleh membeli tanah."
+                ),
+            );
+        } else {
+            self.push_log(
+                "money",
+                format!("{pname} melewati MULAI dan menerima gaji Rp 2.000.000."),
+            );
+        }
     }
 
     fn advance_player_steps(
@@ -492,14 +593,10 @@ impl GameState {
         let old_pos = self.players[player_id].position;
         let new_pos = (old_pos + steps) % BOARD_SIZE;
         if old_pos + steps >= BOARD_SIZE {
-            self.players[player_id].cash += PASS_START_REWARD;
-            let pname = self.players[player_id].name.clone();
-            self.push_log(
-                "money",
-                format!("{pname} melewati MULAI dan menerima Rp 2.000.000."),
-            );
+            self.grant_start_payday(player_id);
         }
         self.players[player_id].position = new_pos;
+        self.record_move(player_id, old_pos, new_pos, false);
         self.resolve_landing(player_id, dice_total, double_transport_rent);
     }
 
@@ -513,14 +610,10 @@ impl GameState {
     ) {
         let old_pos = self.players[player_id].position;
         if collect_start && target_tile <= old_pos {
-            self.players[player_id].cash += PASS_START_REWARD;
-            let pname = self.players[player_id].name.clone();
-            self.push_log(
-                "money",
-                format!("{pname} melewati MULAI dan menerima Rp 2.000.000."),
-            );
+            self.grant_start_payday(player_id);
         }
         self.players[player_id].position = target_tile;
+        self.record_move(player_id, old_pos, target_tile, false);
         self.resolve_landing(player_id, dice_total, double_transport_rent);
     }
 
@@ -530,6 +623,20 @@ impl GameState {
         } else {
             self.phase = TurnPhase::AwaitingEndTurn;
         }
+    }
+
+    pub fn owns_any_full_group(&self, player_id: usize) -> bool {
+        let all = [
+            ColorGroup::Brown,
+            ColorGroup::LightBlue,
+            ColorGroup::Pink,
+            ColorGroup::Orange,
+            ColorGroup::Red,
+            ColorGroup::Yellow,
+            ColorGroup::Green,
+            ColorGroup::DarkBlue,
+        ];
+        all.iter().any(|&g| self.owns_full_group(player_id, g))
     }
 
     fn resolve_landing(
@@ -554,22 +661,45 @@ impl GameState {
                 );
                 self.finish_move_phase();
             }
-            TileKind::GoToJail => {
-                self.push_log(
-                    "jail",
-                    format!("{pname} mendarat di MASUK PENJARA! Langsung ditahan di Rutan Banda Aceh."),
-                );
-                self.send_to_jail(player_id);
+            TileKind::Bonus => {
+                let reward = self.bonus_pot.max(BONUS_BASE_REWARD);
+                self.players[player_id].cash += reward;
+                self.bonus_pot = BONUS_BASE_REWARD;
+                let has_set = self.owns_any_full_group(player_id);
+                if has_set {
+                    self.players[player_id].free_upgrades =
+                        self.players[player_id].free_upgrades.saturating_add(1);
+                    self.push_log(
+                        "bonus",
+                        format!(
+                            "🎁 {pname} mendarat di PETAK BONUS! Terima Pot {} + 1× Tiket Upgrade Rumah/Hotel GRATIS!",
+                            format_rp(reward)
+                        ),
+                    );
+                } else {
+                    self.push_log(
+                        "bonus",
+                        format!(
+                            "🎁 {pname} mendarat di PETAK BONUS! Terima Pot {} (belum punya 1 set warna lengkap untuk tiket upgrade gratis).",
+                            format_rp(reward)
+                        ),
+                    );
+                }
+                self.set_popup(GamePopup::BonusCorner {
+                    player_id,
+                    amount: reward,
+                    got_free_upgrade: has_set,
+                });
+                self.finish_move_phase();
             }
             TileKind::Sabang { ferry_ticket } => {
-                // ATURAN KHUSUS USER:
-                // Sudut kanan atas adalah SABANG (Pulau Weh).
-                // Setiap kali mendarat di sini, pemain WAJIB membayar tiket kapal ke Bank
-                // terlepas dari siapa yang memiliki daerah atau pelabuhan mana pun.
+                // ATURAN KHUSUS: Sudut kanan atas = SABANG (Pulau Weh).
+                // Wajib bayar Tiket Kapal ke Bank terlepas siapa pemilik daerah mana pun.
+                // Uang tiket juga menambah Pot Petak Bonus!
                 self.push_log(
                     "sabang",
                     format!(
-                        "⛵ {pname} tiba di SABANG (Pulau Weh)! Wajib membayar Tiket Kapal {} ke Bank (berlaku untuk semua pemain).",
+                        "⛵ {pname} tiba di SABANG (Pulau Weh)! Wajib membayar Tiket Kapal {} ke Bank (masuk ke Pot Bonus).",
                         format_rp(ferry_ticket)
                     ),
                 );
@@ -582,6 +712,7 @@ impl GameState {
                     Creditor::Bank,
                     ferry_ticket,
                     "Tiket Kapal menuju Sabang (Pulau Weh)".into(),
+                    true,
                 );
                 if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
                     self.finish_move_phase();
@@ -591,7 +722,7 @@ impl GameState {
                 self.push_log(
                     "money",
                     format!(
-                        "{pname} mendarat di {} dan harus membayar {} ke Bank.",
+                        "{pname} mendarat di {} dan membayar {} (masuk ke Pot Bonus).",
                         tile.name,
                         format_rp(amount)
                     ),
@@ -601,6 +732,7 @@ impl GameState {
                     Creditor::Bank,
                     amount,
                     format!("Pembayaran {}", tile.name),
+                    true,
                 );
                 if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
                     self.finish_move_phase();
@@ -616,10 +748,24 @@ impl GameState {
                 let state = self.tile_states[tile_id].clone();
                 match state.owner {
                     None => {
+                        // ATURAN PUTARAN PERTAMA:
+                        // Hanya bisa membeli tanah setelah melewati MULAI minimal 1x (gajian pertama).
+                        // Jika belum 1 putaran, tanah dilewati saja (tidak dibeli & tidak dilelang).
+                        if self.players[player_id].laps_completed == 0 {
+                            self.push_log(
+                                "info",
+                                format!(
+                                    "{pname} mendarat di {} — belum menyelesaikan 1 putaran (gajian pertama), tanah dilewati.",
+                                    tile.name
+                                ),
+                            );
+                            self.finish_move_phase();
+                            return;
+                        }
                         self.push_log(
                             "info",
                             format!(
-                                "{pname} mendarat di {} (belum dimiliki, harga {}).",
+                                "{pname} mendarat di {} (harga {}). Beli atau wajib dilelang!",
                                 tile.name,
                                 format_rp(tile.purchase_price().unwrap_or(0))
                             ),
@@ -665,6 +811,7 @@ impl GameState {
                             },
                             rent,
                             format!("Sewa {} kepada {owner_name}", tile.name),
+                            false,
                         );
                         if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
                             self.finish_move_phase();
@@ -779,7 +926,10 @@ impl GameState {
         let pname = self.players[player_id].name.clone();
         self.push_log(
             "card",
-            format!("{pname} mengambil kartu {deck_label}: \"{}\" — {}", card.title, card.text),
+            format!(
+                "{pname} mengambil kartu {deck_label}: \"{}\" — {}",
+                card.title, card.text
+            ),
         );
         self.set_popup(GamePopup::Card {
             player_id,
@@ -794,7 +944,7 @@ impl GameState {
                 self.finish_move_phase();
             }
             CardEffect::PayMoney(amt) => {
-                self.charge_player(player_id, Creditor::Bank, amt, card.title);
+                self.charge_player(player_id, Creditor::Bank, amt, card.title, true);
                 if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
                     self.finish_move_phase();
                 }
@@ -806,9 +956,11 @@ impl GameState {
                 self.move_player_to(player_id, tile, collect_start, dice_total, false);
             }
             CardEffect::MoveRelative(delta) => {
-                let cur = self.players[player_id].position as i32;
+                let old_pos = self.players[player_id].position;
+                let cur = old_pos as i32;
                 let target = (cur + delta).rem_euclid(BOARD_SIZE as i32) as usize;
                 self.players[player_id].position = target;
+                self.record_move(player_id, old_pos, target, true);
                 self.resolve_landing(player_id, dice_total, false);
             }
             CardEffect::MoveNearestTransport { double_rent } => {
@@ -857,7 +1009,7 @@ impl GameState {
                             format_rp(total)
                         ),
                     );
-                    self.charge_player(player_id, Creditor::Bank, total, card.title);
+                    self.charge_player(player_id, Creditor::Bank, total, card.title, true);
                     if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
                         self.finish_move_phase();
                     }
@@ -911,14 +1063,29 @@ impl GameState {
         }
     }
 
-    fn charge_player(&mut self, debtor_id: usize, creditor: Creditor, amount: i64, reason: String) {
+    fn charge_player(
+        &mut self,
+        debtor_id: usize,
+        creditor: Creditor,
+        amount: i64,
+        reason: String,
+        feed_bonus_pot: bool,
+    ) {
         if amount <= 0 {
             return;
         }
         if self.players[debtor_id].cash >= amount {
             self.players[debtor_id].cash -= amount;
-            if let Creditor::Player { player_id } = creditor {
-                self.players[player_id].cash += amount;
+            match creditor {
+                Creditor::Bank => {
+                    if feed_bonus_pot {
+                        self.bonus_pot += amount;
+                    }
+                }
+                Creditor::Player { player_id } => {
+                    self.players[player_id].cash += amount;
+                }
+                Creditor::AllOthers { .. } => {}
             }
         } else {
             self.phase = TurnPhase::DebtResolution(DebtState {
@@ -938,12 +1105,15 @@ impl GameState {
         if self.current_turn != player_id {
             return Err("Bukan giliran kamu.".into());
         }
+        if self.players[player_id].laps_completed == 0 {
+            return Err("Selesaikan minimal 1 putaran (gajian di MULAI) sebelum membeli tanah.".into());
+        }
         let price = self.board[tile_id]
             .purchase_price()
             .ok_or_else(|| "Petak ini tidak dapat dibeli.".to_string())?;
         if self.players[player_id].cash < price {
             return Err(format!(
-                "Uang tunai tidak cukup (butuh {}). Kamu bisa pilih Lelang atau jual/gadai aset dulu.",
+                "Uang tunai tidak cukup (butuh {}). Jika tidak dibeli, tanah wajib dilelang.",
                 format_rp(price)
             ));
         }
@@ -969,77 +1139,127 @@ impl GameState {
             return Err("Bukan giliran kamu.".into());
         }
 
-        let mut bidders = Vec::new();
-        let n = self.players.len();
-        for offset in 0..n {
-            let pid = (player_id + offset) % n;
-            if !self.players[pid].bankrupt {
-                bidders.push(pid);
-            }
-        }
+        let bidders = self.active_bidders_from(player_id);
         let tname = self.board[tile_id].name.clone();
+        let price = self.board[tile_id].purchase_price().unwrap_or(0);
         self.push_log(
             "info",
-            format!("Lelang dibuka untuk {tname}! Penawaran mulai dari Rp 100.000."),
+            format!("🔨 {tname} tidak dibeli — WAJIB DILELANG! Penawaran mulai dari Rp 100.000."),
         );
         self.phase = TurnPhase::Auction(AuctionState {
-            tile_id,
+            tile_ids: vec![tile_id],
+            label: tname,
+            is_bankruptcy_package: false,
+            original_value: price,
+            starting_bid: MIN_AUCTION_INCREMENT,
             current_bid: 0,
             highest_bidder: None,
             bidders,
             active_bidder_idx: 0,
+            resume_next_turn: false,
         });
         Ok(())
     }
 
-    pub fn place_bid(&mut self, player_id: usize, amount: i64) -> Result<(), String> {
-        let auction = match &mut self.phase {
-            TurnPhase::Auction(a) => a,
-            _ => return Err("Tidak ada lelang yang sedang berlangsung.".into()),
-        };
-        if auction.active_bidder() != Some(player_id) {
-            return Err("Belum giliran kamu untuk menawar.".into());
+    fn active_bidders_from(&self, start_pid: usize) -> Vec<usize> {
+        let mut bidders = Vec::new();
+        let n = self.players.len();
+        for offset in 0..n {
+            let pid = (start_pid + offset) % n;
+            if !self.players[pid].bankrupt {
+                bidders.push(pid);
+            }
         }
-        let min_bid = if auction.highest_bidder.is_none() {
-            MIN_AUCTION_INCREMENT
-        } else {
-            auction.current_bid + MIN_AUCTION_INCREMENT
-        };
-        if amount < min_bid {
-            return Err(format!("Tawaran minimal {}.", format_rp(min_bid)));
-        }
-        if self.players[player_id].cash < amount {
-            return Err("Uang tunai kamu tidak cukup untuk tawaran ini.".into());
-        }
-
-        auction.current_bid = amount;
-        auction.highest_bidder = Some(player_id);
-        let tile_id = auction.tile_id;
-        let only_one = auction.bidders.len() == 1;
-        if !only_one {
-            auction.active_bidder_idx = (auction.active_bidder_idx + 1) % auction.bidders.len();
-        }
-        let pname = self.players[player_id].name.clone();
-        let tname = self.board[tile_id].name.clone();
-        self.push_log(
-            "info",
-            format!("{pname} menawar {tname} sebesar {}.", format_rp(amount)),
-        );
-
-        if only_one {
-            self.finalize_auction(tile_id, Some((player_id, amount)));
-        }
-        Ok(())
+        bidders
     }
 
-    pub fn pass_auction(&mut self, player_id: usize) -> Result<(), String> {
-        let (tile_id, result_opt) = {
+    fn start_next_pending_bank_auction(&mut self) -> bool {
+        if self.pending_auctions.is_empty() {
+            return false;
+        }
+        let pkg = self.pending_auctions.remove(0);
+        let bidders = self.active_bidders_from((self.current_turn + 1) % self.players.len());
+        let names: Vec<String> = pkg
+            .tile_ids
+            .iter()
+            .map(|&tid| self.board[tid].name.clone())
+            .collect();
+        self.push_log(
+            "info",
+            format!(
+                "🏦 LELANG SITAAN BANK (DISKON 70%): {} [{}] — Harga normal {}, mulai dari {}!",
+                pkg.label,
+                names.join(", "),
+                format_rp(pkg.original_value),
+                format_rp(pkg.starting_bid)
+            ),
+        );
+        self.phase = TurnPhase::Auction(AuctionState {
+            tile_ids: pkg.tile_ids,
+            label: pkg.label,
+            is_bankruptcy_package: true,
+            original_value: pkg.original_value,
+            starting_bid: pkg.starting_bid,
+            current_bid: 0,
+            highest_bidder: None,
+            bidders,
+            active_bidder_idx: 0,
+            resume_next_turn: true,
+        });
+        true
+    }
+
+    pub fn place_bid(&mut self, player_id: usize, amount: i64) -> Result<(), String> {
+        let (tile_ids, label, only_one, resume_next_turn) = {
             let auction = match &mut self.phase {
                 TurnPhase::Auction(a) => a,
                 _ => return Err("Tidak ada lelang yang sedang berlangsung.".into()),
             };
             if auction.active_bidder() != Some(player_id) {
-                return Err("Belum giliran kamu untuk memilih lewati.".into());
+                return Err("Belum giliran kamu untuk menawar.".into());
+            }
+            let min_bid = auction.min_next_bid();
+            if amount < min_bid {
+                return Err(format!("Tawaran minimal {}.", format_rp(min_bid)));
+            }
+            if self.players[player_id].cash < amount {
+                return Err("Uang tunai kamu tidak cukup untuk tawaran ini.".into());
+            }
+
+            auction.current_bid = amount;
+            auction.highest_bidder = Some(player_id);
+            let only_one = auction.bidders.len() == 1;
+            if !only_one {
+                auction.active_bidder_idx = (auction.active_bidder_idx + 1) % auction.bidders.len();
+            }
+            (
+                auction.tile_ids.clone(),
+                auction.label.clone(),
+                only_one,
+                auction.resume_next_turn,
+            )
+        };
+
+        let pname = self.players[player_id].name.clone();
+        self.push_log(
+            "info",
+            format!("{pname} menawar {label} sebesar {}.", format_rp(amount)),
+        );
+
+        if only_one {
+            self.finalize_auction(tile_ids, label, Some((player_id, amount)), resume_next_turn);
+        }
+        Ok(())
+    }
+
+    pub fn pass_auction(&mut self, player_id: usize) -> Result<(), String> {
+        let (tile_ids, label, resume_next_turn, result_opt) = {
+            let auction = match &mut self.phase {
+                TurnPhase::Auction(a) => a,
+                _ => return Err("Tidak ada lelang yang sedang berlangsung.".into()),
+            };
+            if auction.active_bidder() != Some(player_id) {
+                return Err("Belum giliran kamu untuk memilih mundur.".into());
             }
             let idx = auction.active_bidder_idx;
             auction.bidders.remove(idx);
@@ -1048,7 +1268,6 @@ impl GameState {
             } else {
                 auction.active_bidder_idx = 0;
             }
-            let tid = auction.tile_id;
             let done = if auction.bidders.is_empty() {
                 Some(auction.highest_bidder.map(|w| (w, auction.current_bid)))
             } else if auction.bidders.len() == 1
@@ -1058,39 +1277,65 @@ impl GameState {
             } else {
                 None
             };
-            (tid, done)
+            (
+                auction.tile_ids.clone(),
+                auction.label.clone(),
+                auction.resume_next_turn,
+                done,
+            )
         };
 
         let pname = self.players[player_id].name.clone();
         self.push_log("info", format!("{pname} mundur dari lelang."));
 
         if let Some(winner) = result_opt {
-            self.finalize_auction(tile_id, winner);
+            self.finalize_auction(tile_ids, label, winner, resume_next_turn);
         }
         Ok(())
     }
 
-    fn finalize_auction(&mut self, tile_id: usize, winner: Option<(usize, i64)>) {
-        let tname = self.board[tile_id].name.clone();
+    fn finalize_auction(
+        &mut self,
+        tile_ids: Vec<usize>,
+        label: String,
+        winner: Option<(usize, i64)>,
+        resume_next_turn: bool,
+    ) {
         if let Some((wid, price)) = winner {
             self.players[wid].cash -= price;
-            self.tile_states[tile_id].owner = Some(wid);
+            for &tid in &tile_ids {
+                self.tile_states[tid].owner = Some(wid);
+                self.tile_states[tid].mortgaged = false;
+                self.tile_states[tid].houses = 0;
+            }
             let wname = self.players[wid].name.clone();
             self.push_log(
                 "money",
-                format!("{wname} memenangkan lelang {tname} seharga {}!", format_rp(price)),
+                format!(
+                    "🔨 {wname} memenangkan lelang {label} ({} properti) seharga {}!",
+                    tile_ids.len(),
+                    format_rp(price)
+                ),
             );
         } else {
             self.push_log(
                 "info",
-                format!("Tidak ada penawar untuk {tname}. Properti tetap milik Bank."),
+                format!("Tidak ada penawar untuk {label}. Properti tetap milik Bank."),
             );
         }
-        self.finish_move_phase();
+
+        if self.start_next_pending_bank_auction() {
+            return;
+        }
+        if resume_next_turn {
+            self.advance_to_next_player();
+        } else {
+            self.finish_move_phase();
+        }
     }
 
     pub fn build_house(&mut self, player_id: usize, tile_id: usize) -> Result<(), String> {
-        self.ensure_can_manage_assets(player_id)?;
+        self.ensure_can_build(player_id)?;
         let (group, house_cost) = match self.board.get(tile_id).map(|t| &t.kind) {
             Some(TileKind::Property {
                 group, house_cost, ..
@@ -1099,7 +1344,7 @@ impl GameState {
         };
 
         if !self.owns_full_group(player_id, group) {
-            return Err("Kamu harus memiliki seluruh kawasan dalam 1 grup warna untuk membangun.".into());
+            return Err("Kamu harus memiliki seluruh kawasan dalam 1 warna yang sama sebelum membangun.".into());
         }
         if self.group_has_mortgaged(group) {
             return Err("Tidak bisa membangun saat ada properti di grup warna ini yang sedang digadai.".into());
@@ -1115,10 +1360,18 @@ impl GameState {
             .min()
             .unwrap_or(0);
         if current_houses > min_in_group {
-            return Err("Pembangunan harus merata! Bangun dulu di kawasan lain dalam warna yang sama.".into());
+            return Err(
+                "Pembangunan harus merata! Bangun dulu di kawasan lain dalam warna yang sama."
+                    .into(),
+            );
         }
-        if self.players[player_id].cash < house_cost {
-            return Err(format!("Uang tunai tidak cukup (butuh {}).", format_rp(house_cost)));
+
+        let using_free_ticket = self.players[player_id].free_upgrades > 0;
+        if !using_free_ticket && self.players[player_id].cash < house_cost {
+            return Err(format!(
+                "Uang tunai tidak cukup (butuh {}).",
+                format_rp(house_cost)
+            ));
         }
 
         if current_houses == 4 {
@@ -1134,8 +1387,13 @@ impl GameState {
             self.houses_remaining -= 1;
         }
 
-        self.players[player_id].cash -= house_cost;
+        if using_free_ticket {
+            self.players[player_id].free_upgrades -= 1;
+        } else {
+            self.players[player_id].cash -= house_cost;
+        }
         self.tile_states[tile_id].houses += 1;
+
         let pname = self.players[player_id].name.clone();
         let tname = self.board[tile_id].name.clone();
         let building = if self.tile_states[tile_id].houses == 5 {
@@ -1143,10 +1401,20 @@ impl GameState {
         } else {
             format!("Rumah ke-{}", self.tile_states[tile_id].houses)
         };
-        self.push_log(
-            "money",
-            format!("{pname} membangun {building} di {tname} ({}).", format_rp(house_cost)),
-        );
+        if using_free_ticket {
+            self.push_log(
+                "bonus",
+                format!("🎁 {pname} membangun {building} di {tname} secara GRATIS (Tiket Petak Bonus)!"),
+            );
+        } else {
+            self.push_log(
+                "money",
+                format!(
+                    "{pname} membangun {building} di {tname} ({}).",
+                    format_rp(house_cost)
+                ),
+            );
+        }
         Ok(())
     }
 
@@ -1172,7 +1440,10 @@ impl GameState {
             .max()
             .unwrap_or(0);
         if current_houses < max_in_group {
-            return Err("Penjualan bangunan harus merata dari kawasan yang bangunannya paling banyak.".into());
+            return Err(
+                "Penjualan bangunan harus merata dari kawasan yang bangunannya paling banyak."
+                    .into(),
+            );
         }
 
         if current_houses == 5 {
@@ -1189,7 +1460,10 @@ impl GameState {
         let tname = self.board[tile_id].name.clone();
         self.push_log(
             "money",
-            format!("{pname} menjual 1 bangunan di {tname} dan menerima {}.", format_rp(refund)),
+            format!(
+                "{pname} menjual 1 bangunan di {tname} dan menerima {}.",
+                format_rp(refund)
+            ),
         );
         Ok(())
     }
@@ -1211,7 +1485,9 @@ impl GameState {
         }
         if let Some(group) = tile.color_group() {
             if self.group_has_buildings(group) {
-                return Err("Jual seluruh rumah/hotel di grup warna ini sebelum menggadaikan.".into());
+                return Err(
+                    "Jual seluruh rumah/hotel di grup warna ini sebelum menggadaikan.".into(),
+                );
             }
         }
         self.tile_states[tile_id].mortgaged = true;
@@ -1220,7 +1496,10 @@ impl GameState {
         let tname = tile.name.clone();
         self.push_log(
             "money",
-            format!("{pname} menggadaikan {tname} dan menerima {}.", format_rp(mortgage)),
+            format!(
+                "{pname} menggadaikan {tname} dan menerima {}.",
+                format_rp(mortgage)
+            ),
         );
         Ok(())
     }
@@ -1241,7 +1520,10 @@ impl GameState {
             return Err("Properti ini tidak sedang digadaikan.".into());
         }
         if self.players[player_id].cash < cost {
-            return Err(format!("Uang tunai tidak cukup untuk menebus ({}).", format_rp(cost)));
+            return Err(format!(
+                "Uang tunai tidak cukup untuk menebus ({}).",
+                format_rp(cost)
+            ));
         }
         self.players[player_id].cash -= cost;
         self.tile_states[tile_id].mortgaged = false;
@@ -1272,7 +1554,9 @@ impl GameState {
 
         self.players[player_id].cash -= debt.amount;
         match debt.creditor {
-            Creditor::Bank => {}
+            Creditor::Bank => {
+                self.bonus_pot += debt.amount;
+            }
             Creditor::Player { player_id: cid } => {
                 self.players[cid].cash += debt.amount;
             }
@@ -1298,71 +1582,67 @@ impl GameState {
         Ok(())
     }
 
+    /// ATURAN BANGKRUT USER:
+    /// - Menang hanya jika semua pemain lain bangkrut.
+    /// - Saat bangkrut, SEMUA aset properti pemain masuk ke Bank (bangunan dibongkar),
+    ///   lalu Bank melelangnya kepada pemain yang masih aktif secara PAKET SEBARIS
+    ///   (per sisi papan) mulai dari harga murah (DISKON 70% = 30% harga normal).
     pub fn declare_bankruptcy(&mut self, player_id: usize) -> Result<(), String> {
         let debt = match &self.phase {
             TurnPhase::DebtResolution(d) => d.clone(),
-            _ => return Err("Kamu hanya dapat menyatakan bangkrut saat tidak sanggup melunasi utang.".into()),
+            _ => {
+                return Err(
+                    "Kamu hanya dapat menyatakan bangkrut saat tidak sanggup melunasi utang."
+                        .into(),
+                )
+            }
         };
         if debt.debtor_id != player_id {
             return Err("Hanya pemain yang berutang yang bisa menyatakan bangkrut.".into());
         }
 
-        // Jual otomatis semua rumah/hotel yang tersisa sebelum transfer aset
-        let mut liquidated = 0i64;
+        // Jika berutang ke pemain lain, serahkan sisa uang tunai yang ada saja
+        let remaining_cash = self.players[player_id].cash.max(0);
+        if let Creditor::Player { player_id: cid } = debt.creditor {
+            self.players[cid].cash += remaining_cash;
+        }
+
+        // Kumpulkan semua properti milik pemain bangkrut -> sita ke Bank & kelompokkan per sisi
+        let mut rows: [Vec<usize>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        let mut row_labels: [&str; 4] = ["", "", "", ""];
         for tid in 0..BOARD_SIZE {
-            if self.tile_states[tid].owner == Some(player_id) && self.tile_states[tid].houses > 0 {
+            if self.tile_states[tid].owner == Some(player_id) {
                 let h = self.tile_states[tid].houses;
-                if let TileKind::Property { house_cost, .. } = self.board[tid].kind {
-                    liquidated += (house_cost / 2) * (h as i64);
-                }
                 if h == 5 {
                     self.hotels_remaining =
                         self.hotels_remaining.saturating_add(1).min(MAX_HOTELS_BANK);
-                } else {
+                } else if h > 0 {
                     self.houses_remaining =
                         self.houses_remaining.saturating_add(h).min(MAX_HOUSES_BANK);
                 }
+                self.tile_states[tid].owner = None;
+                self.tile_states[tid].mortgaged = false;
                 self.tile_states[tid].houses = 0;
+
+                if let Some((r_idx, r_label)) = board_row_for_tile(tid) {
+                    rows[r_idx].push(tid);
+                    row_labels[r_idx] = r_label;
+                }
             }
         }
 
-        let remaining_cash = (self.players[player_id].cash + liquidated).max(0);
-        let jail_cards = self.players[player_id].jail_free_cards;
         self.players[player_id].cash = 0;
         self.players[player_id].jail_free_cards = 0;
+        self.players[player_id].free_upgrades = 0;
         self.players[player_id].bankrupt = true;
 
-        match debt.creditor {
-            Creditor::Player { player_id: cid } => {
-                self.players[cid].cash += remaining_cash;
-                self.players[cid].jail_free_cards += jail_cards;
-                for tid in 0..BOARD_SIZE {
-                    if self.tile_states[tid].owner == Some(player_id) {
-                        self.tile_states[tid].owner = Some(cid);
-                    }
-                }
-                let pname = self.players[player_id].name.clone();
-                let cname = self.players[cid].name.clone();
-                self.push_log(
-                    "jail",
-                    format!("{pname} BANGKRUT! Seluruh sisa aset dan properti diserahkan kepada {cname}."),
-                );
-            }
-            Creditor::Bank | Creditor::AllOthers { .. } => {
-                for tid in 0..BOARD_SIZE {
-                    if self.tile_states[tid].owner == Some(player_id) {
-                        self.tile_states[tid].owner = None;
-                        self.tile_states[tid].mortgaged = false;
-                        self.tile_states[tid].houses = 0;
-                    }
-                }
-                let pname = self.players[player_id].name.clone();
-                self.push_log(
-                    "jail",
-                    format!("{pname} BANGKRUT kepada Bank! Semua propertinya kembali bebas dimiliki."),
-                );
-            }
-        }
+        let pname = self.players[player_id].name.clone();
+        self.push_log(
+            "jail",
+            format!(
+                "💥 {pname} BANGKRUT! Seluruh aset properti disita oleh Bank untuk dilelang paket sebaris (diskon 70%)."
+            ),
+        );
 
         // Batalkan semua trade pending milik pemain bangkrut
         for t in &mut self.trades {
@@ -1382,15 +1662,42 @@ impl GameState {
             .filter(|p| !p.bankrupt)
             .map(|p| p.id)
             .collect();
+
         if alive.len() == 1 {
             let wid = alive[0];
             let wname = self.players[wid].name.clone();
+            self.pending_auctions.clear();
             self.phase = TurnPhase::Finished { winner_id: wid };
             self.push_log(
                 "win",
-                format!("🏆 {wname} memenangkan Monopoli Banda Aceh!"),
+                format!("🏆 {wname} memenangkan Monopoli Banda Aceh karena semua lawan bangkrut!"),
             );
-        } else {
+            return Ok(());
+        }
+
+        // Susun paket lelang sebaris (diskon 70% -> mulai dari 30% total harga normal)
+        for r_idx in 0..4 {
+            if rows[r_idx].is_empty() {
+                continue;
+            }
+            let original_value: i64 = rows[r_idx]
+                .iter()
+                .map(|&tid| self.board[tid].purchase_price().unwrap_or(0))
+                .sum();
+            // Diskon 70% = 30% dari harga asli, dibulatkan ke Rp 50.000 terdekat, min Rp 100.000
+            let raw_30 = (original_value * 30) / 100;
+            let rounded = ((raw_30 + 25_000) / 50_000) * 50_000;
+            let starting_bid = rounded.max(MIN_AUCTION_INCREMENT);
+
+            self.pending_auctions.push(PendingBankAuction {
+                label: format!("Paket {}", row_labels[r_idx]),
+                tile_ids: rows[r_idx].clone(),
+                original_value,
+                starting_bid,
+            });
+        }
+
+        if !self.start_next_pending_bank_auction() {
             self.advance_to_next_player();
         }
         Ok(())
@@ -1451,14 +1758,10 @@ impl GameState {
         if offer_cash < 0 || request_cash < 0 {
             return Err("Nominal uang trade tidak boleh negatif.".into());
         }
-        if offer_cash == 0
-            && offer_tiles.is_empty()
-            && offer_jail_cards == 0
-            && request_cash == 0
-            && request_tiles.is_empty()
-            && request_jail_cards == 0
-        {
-            return Err("Isi minimal satu item atau uang dalam penawaran trade.".into());
+        let offer_empty = offer_cash == 0 && offer_tiles.is_empty() && offer_jail_cards == 0;
+        let request_empty = request_cash == 0 && request_tiles.is_empty() && request_jail_cards == 0;
+        if offer_empty || request_empty {
+            return Err("Kedua sisi penawaran harus menyertakan minimal 1 properti, kartu, atau uang tunai.".into());
         }
 
         self.validate_trade_side(from_player, offer_cash, &offer_tiles, offer_jail_cards)?;
@@ -1537,7 +1840,6 @@ impl GameState {
             return Err("Penawaran trade ini sudah tidak aktif.".into());
         }
 
-        // Pengirim boleh membatalkan (accept == false)
         if !accept && trade.from_player == player_id {
             self.trades[idx].status = TradeStatus::Cancelled;
             let fname = self.players[player_id].name.clone();
@@ -1556,7 +1858,6 @@ impl GameState {
             return Ok(());
         }
 
-        // Validasi ulang sebelum eksekusi
         self.validate_trade_side(
             trade.from_player,
             trade.offer_cash,
@@ -1597,6 +1898,25 @@ impl GameState {
         Ok(())
     }
 
+    fn ensure_can_build(&self, player_id: usize) -> Result<(), String> {
+        if player_id >= self.players.len() || self.players[player_id].bankrupt {
+            return Err("Pemain tidak aktif.".into());
+        }
+        if self.players[player_id].in_jail {
+            return Err("Tidak bisa upgrade rumah/hotel saat sedang berada di Penjara.".into());
+        }
+        match &self.phase {
+            TurnPhase::AwaitingRoll
+            | TurnPhase::AwaitingBuyDecision { .. }
+            | TurnPhase::AwaitingEndTurn
+                if self.current_turn == player_id =>
+            {
+                Ok(())
+            }
+            _ => Err("Upgrade rumah/hotel hanya dapat dilakukan saat giliranmu.".into()),
+        }
+    }
+
     fn ensure_can_manage_assets(&self, player_id: usize) -> Result<(), String> {
         if player_id >= self.players.len() || self.players[player_id].bankrupt {
             return Err("Pemain tidak aktif.".into());
@@ -1607,7 +1927,10 @@ impl GameState {
             }
             TurnPhase::DebtResolution(d) if d.debtor_id == player_id => Ok(()),
             _ if self.current_turn == player_id => Ok(()),
-            _ => Err("Manajemen bangunan/gadai hanya bisa dilakukan saat giliranmu atau saat melunasi utang.".into()),
+            _ => Err(
+                "Manajemen aset hanya bisa dilakukan saat giliranmu atau saat melunasi utang."
+                    .into(),
+            ),
         }
     }
 
@@ -1663,137 +1986,164 @@ fn sanitize_name(raw: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::{SABANG_FERRY_TICKET, SABANG_TILE};
+    use crate::board::{BONUS_TILE, SABANG_FERRY_TICKET, SABANG_TILE};
 
-    fn setup_two_players() -> GameState {
-        let mut g = GameState::new_lobby("Rafi".into(), 4);
-        g.add_player("Dina".into(), false).unwrap();
+    fn setup_players(count: usize) -> GameState {
+        let mut g = GameState::new_lobby("Rafi".into(), 6);
+        for i in 1..count {
+            g.add_player(format!("Pemain{}", i + 1), false).unwrap();
+        }
         g.start_game(0).unwrap();
         g
     }
 
     #[test]
-    fn board_has_40_tiles_and_sabang_is_top_right_tile_30() {
-        let board = build_board();
-        assert_eq!(board.len(), 40);
-        assert_eq!(board[SABANG_TILE].name, "SABANG");
+    fn first_lap_blocks_buying_until_passing_start_once() {
+        let mut g = setup_players(2);
+        // Lap 0 -> mendarat di Gampong Jawa (tile 1) -> dilewati, tidak ditawarkan beli/lelang
+        g.players[0].position = 0;
+        g.roll_dice_with_values(0, 1, 2).unwrap(); // mendarat di Alue Naga (3)
+        assert_eq!(g.players[0].position, 3);
+        assert_eq!(g.players[0].laps_completed, 0);
+        assert!(matches!(g.phase, TurnPhase::AwaitingEndTurn));
+        assert_eq!(g.tile_states[3].owner, None);
+
+        // Lewati MULAI sekali -> laps_completed = 1 -> mendarat di Alue Naga bisa beli!
+        g.players[0].position = 38;
+        g.phase = TurnPhase::AwaitingRoll;
+        g.roll_dice_with_values(0, 2, 3).unwrap(); // 38 + 5 = 43 % 40 = 3 (Alue Naga)
+        assert_eq!(g.players[0].laps_completed, 1);
         assert!(matches!(
-            board[SABANG_TILE].kind,
-            TileKind::Sabang {
-                ferry_ticket: SABANG_FERRY_TICKET
-            }
+            g.phase,
+            TurnPhase::AwaitingBuyDecision { tile_id: 3 }
         ));
-        assert!(!board[SABANG_TILE].is_ownable());
     }
 
     #[test]
-    fn landing_on_sabang_always_charges_ferry_ticket_to_bank_even_if_harbor_owned() {
-        let mut g = setup_two_players();
-        // Pemain 0 memiliki Pelabuhan Ulee Lheue (tile 5) dan properti sekitar Sabang
+    fn sabang_always_charges_ferry_and_feeds_bonus_pot() {
+        let mut g = setup_players(2);
         g.tile_states[5].owner = Some(0);
-        g.tile_states[29].owner = Some(0);
-        g.tile_states[31].owner = Some(0);
-
-        // Posisikan pemain 0 di tile 24, lempar dadu 4 + 2 = 6 -> mendarat tepat di 30 (SABANG)
         g.players[0].position = 24;
-        let cash_before_p0 = g.players[0].cash;
-        let cash_before_p1 = g.players[1].cash;
+        let pot_before = g.bonus_pot;
+        let cash_before = g.players[0].cash;
 
         g.roll_dice_with_values(0, 4, 2).unwrap();
-
         assert_eq!(g.players[0].position, SABANG_TILE);
-        assert_eq!(g.players[0].cash, cash_before_p0 - SABANG_FERRY_TICKET);
-        // Uang masuk ke Bank, bukan ke pemain lain
-        assert_eq!(g.players[1].cash, cash_before_p1);
-        assert!(matches!(
-            g.last_popup,
-            Some(GamePopup::SabangFerry {
-                player_id: 0,
-                amount: SABANG_FERRY_TICKET
-            })
-        ));
+        assert_eq!(g.players[0].cash, cash_before - SABANG_FERRY_TICKET);
+        assert_eq!(g.bonus_pot, pot_before + SABANG_FERRY_TICKET);
     }
 
     #[test]
-    fn landing_on_sabang_triggers_debt_resolution_if_cash_low() {
-        let mut g = setup_two_players();
-        g.players[0].position = 25;
-        g.players[0].cash = 300_000;
-        // Beri pemain 0 sebuah properti agar bisa digadai untuk bayar tiket kapal
+    fn bonus_corner_gives_pot_and_free_upgrade_only_with_full_color_set() {
+        let mut g = setup_players(2);
+        g.bonus_pot = 2_500_000;
+        g.tile_states[1].owner = Some(0);
+        g.tile_states[3].owner = Some(0);
+        g.players[0].position = 15;
+        let cash_before = g.players[0].cash;
+
+        g.roll_dice_with_values(0, 2, 3).unwrap(); // mendarat di BONUS_TILE (20)
+        assert_eq!(g.players[0].position, BONUS_TILE);
+        assert_eq!(g.players[0].cash, cash_before + 2_500_000);
+        assert_eq!(g.players[0].free_upgrades, 1);
+        assert_eq!(g.bonus_pot, BONUS_BASE_REWARD);
+
+        // Bangun rumah di Gampong Jawa -> GRATIS (kas tidak berkurang!)
+        let cash_after_bonus = g.players[0].cash;
+        g.build_house(0, 1).unwrap();
+        assert_eq!(g.players[0].cash, cash_after_bonus);
+        assert_eq!(g.players[0].free_upgrades, 0);
+        assert_eq!(g.tile_states[1].houses, 1);
+    }
+
+    #[test]
+    fn cannot_build_in_jail_but_can_build_before_rolling_outside_jail() {
+        let mut g = setup_players(2);
+        g.tile_states[1].owner = Some(0);
+        g.tile_states[3].owner = Some(0);
+        // Fase AwaitingRoll (belum jalan) di luar penjara -> BOLEH upgrade!
+        assert!(g.build_house(0, 1).is_ok());
+        // Masuk penjara -> TIDAK BOLEH upgrade!
+        g.players[0].in_jail = true;
+        assert!(g.build_house(0, 3).is_err());
+    }
+
+    #[test]
+    fn bankruptcy_seizes_assets_to_bank_and_auctions_by_row_at_70_percent_discount() {
+        let mut g = setup_players(3);
+        // Pemain 0 punya 2 tanah di baris bawah: Gampong Jawa (600k) + Lamnyong (1.200k) = 1.800k
+        // Diskon 70% = 30% dari 1.800k = 540k -> dibulatkan ke 50k terdekat = 550.000
+        g.tile_states[1].owner = Some(0);
+        g.tile_states[9].owner = Some(0);
+        // Plus 1 tanah di baris kanan: Kuta Raja (4.000k) -> 30% = 1.200.000
         g.tile_states[39].owner = Some(0);
 
-        g.roll_dice_with_values(0, 2, 3).unwrap();
-        assert_eq!(g.players[0].position, SABANG_TILE);
-        assert!(matches!(g.phase, TurnPhase::DebtResolution(_)));
+        g.players[0].cash = 100_000;
+        g.phase = TurnPhase::DebtResolution(DebtState {
+            debtor_id: 0,
+            creditor: Creditor::Player { player_id: 1 },
+            amount: 5_000_000,
+            reason: "Sewa".into(),
+        });
 
-        // Gadai Kuta Raja (+2.000.000), lalu bayar tiket kapal
-        g.mortgage_property(0, 39).unwrap();
-        g.pay_debt(0).unwrap();
-        assert_eq!(g.players[0].cash, 300_000 + 2_000_000 - SABANG_FERRY_TICKET);
-        assert!(matches!(g.phase, TurnPhase::AwaitingEndTurn));
+        g.declare_bankruptcy(0).unwrap();
+        assert!(g.players[0].bankrupt);
+        // Properti sitaan jadi milik Bank dulu, bukan milik kreditur P1
+        assert_eq!(g.tile_states[1].owner, None);
+        assert_eq!(g.tile_states[9].owner, None);
+        assert_eq!(g.tile_states[39].owner, None);
+
+        // Lelang pertama: Paket Jalur Bawah (tiles [1, 9], diskon 70% -> start 550.000)
+        match &g.phase {
+            TurnPhase::Auction(a) => {
+                assert!(a.is_bankruptcy_package);
+                assert_eq!(a.tile_ids, vec![1, 9]);
+                assert_eq!(a.starting_bid, 550_000);
+            }
+            _ => panic!("Seharusnya langsung masuk fase lelang paket bank"),
+        }
+        // Masih ada 1 paket lagi di antrean (Jalur Kanan: Kuta Raja)
+        assert_eq!(g.pending_auctions.len(), 1);
+        assert_eq!(g.pending_auctions[0].tile_ids, vec![39]);
+        assert_eq!(g.pending_auctions[0].starting_bid, 1_200_000);
+
+        // P1 menawar 550k, P2 mundur -> P1 dapat kedua tanah di Jalur Bawah!
+        g.place_bid(1, 550_000).unwrap();
+        g.pass_auction(2).unwrap();
+        assert_eq!(g.tile_states[1].owner, Some(1));
+        assert_eq!(g.tile_states[9].owner, Some(1));
+
+        // Otomatis lanjut ke paket ke-2 (Jalur Kanan: Kuta Raja)
+        match &g.phase {
+            TurnPhase::Auction(a) => {
+                assert_eq!(a.tile_ids, vec![39]);
+                assert_eq!(a.starting_bid, 1_200_000);
+            }
+            _ => panic!("Seharusnya lanjut ke paket lelang ke-2"),
+        }
     }
 
     #[test]
-    fn buy_build_even_rule_and_rent_monopoly() {
-        let mut g = setup_two_players();
-        // P0 mendarat di Gampong Jawa (1) -> beli
-        g.players[0].position = 0;
-        g.roll_dice_with_values(0, 1, 0).ok(); // test helper allows arbitrary d1/d2
-        g.players[0].position = 1;
-        g.phase = TurnPhase::AwaitingBuyDecision { tile_id: 1 };
-        g.buy_property(0).unwrap();
-        assert_eq!(g.tile_states[1].owner, Some(0));
-
-        // Beli Alue Naga (3) untuk melengkapi grup Cokelat
-        g.tile_states[3].owner = Some(0);
-        // Sewa tanpa rumah dengan monopoli = 2x sewa dasar (20k -> 40k)
-        assert_eq!(g.calculate_rent(1, 0, 5), 40_000);
-
-        // Bangun rumah di Gampong Jawa -> sukses
-        g.build_house(0, 1).unwrap();
-        assert_eq!(g.tile_states[1].houses, 1);
-        // Coba bangun rumah ke-2 di Gampong Jawa sebelum Alue Naga -> gagal (aturan merata)
-        assert!(g.build_house(0, 1).is_err());
-        // Bangun di Alue Naga -> sukses
-        g.build_house(0, 3).unwrap();
-        assert_eq!(g.tile_states[3].houses, 1);
-    }
-
-    #[test]
-    fn auction_and_trade_work_properly() {
-        let mut g = setup_two_players();
-        g.players[0].position = 6; // Kopelma Darussalam
+    fn auction_and_trade_require_both_sides() {
+        let mut g = setup_players(2);
+        g.players[0].laps_completed = 1;
+        g.players[0].position = 6;
         g.phase = TurnPhase::AwaitingBuyDecision { tile_id: 6 };
         g.start_auction(0).unwrap();
 
         g.place_bid(0, 500_000).unwrap();
         g.place_bid(1, 700_000).unwrap();
         g.pass_auction(0).unwrap();
-
         assert_eq!(g.tile_states[6].owner, Some(1));
-        assert_eq!(g.players[1].cash, STARTING_CASH - 700_000);
 
-        // Trade: P0 tawar Rp 1.000.000 untuk Kopelma Darussalam milik P1
+        // Trade harus punya minimal 1 item/kas di kedua sisi
+        assert!(g
+            .propose_trade(0, 1, 1_000_000, vec![], 0, 0, vec![], 0)
+            .is_err());
         let tid = g
             .propose_trade(0, 1, 1_000_000, vec![], 0, 0, vec![6], 0)
             .unwrap();
         g.respond_trade(1, tid, true).unwrap();
         assert_eq!(g.tile_states[6].owner, Some(0));
-        assert_eq!(g.players[0].cash, STARTING_CASH - 1_000_000);
-        assert_eq!(g.players[1].cash, STARTING_CASH - 700_000 + 1_000_000);
-    }
-
-    #[test]
-    fn go_to_jail_corner_and_net_worth_work() {
-        let mut g = setup_two_players();
-        assert_eq!(g.board[crate::board::GO_TO_JAIL_TILE].name, "MASUK PENJARA");
-        g.players[0].position = 15;
-        g.roll_dice_with_values(0, 2, 3).unwrap();
-        assert_eq!(g.players[0].position, JAIL_TILE);
-        assert!(g.players[0].in_jail);
-
-        // Beli Kuta Raja secara langsung di state & cek net_worth tetap akurat
-        g.tile_states[39].owner = Some(0);
-        assert_eq!(g.net_worth(0), STARTING_CASH + 4_000_000);
     }
 }

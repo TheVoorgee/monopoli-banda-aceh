@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::board::{SABANG_TILE, START_TILE};
+use crate::board::{BONUS_TILE, SABANG_TILE, START_TILE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,10 +77,10 @@ pub fn chance_cards() -> Vec<CardDef> {
         CardDef {
             id: 4,
             deck: DeckKind::Chance,
-            title: "Belanja di Pasar Aceh".into(),
-            text: "Maju ke Pasar Aceh. Jika melewati MULAI, terima Rp 2.000.000.".into(),
+            title: "Undangan Pekan Raya Banda Aceh!".into(),
+            text: "Maju ke PETAK BONUS (Sudut Kiri Atas) untuk klaim Pot Bonus & 1× Upgrade Gratis!".into(),
             effect: CardEffect::MoveTo {
-                tile: 16,
+                tile: BONUS_TILE,
                 collect_start: true,
             },
         },

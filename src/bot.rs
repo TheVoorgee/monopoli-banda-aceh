@@ -1,10 +1,8 @@
 use crate::board::{ColorGroup, TileKind, BOARD_SIZE, JAIL_BAIL};
-use crate::game::{GameState, TradeStatus, TurnPhase, MIN_AUCTION_INCREMENT};
+use crate::game::{GameState, TradeStatus, TurnPhase};
 
 /// Menjalankan tepat 1 langkah keputusan Bot AI jika saat ini ada Bot yang perlu bertindak.
-/// Mengembalikan `true` jika Bot melakukan sesuatu (sehingga room perlu broadcast state).
 pub fn step_bot(game: &mut GameState) -> bool {
-    // 1. Cek apakah ada penawaran trade pending yang ditujukan kepada Bot
     if let Some((bot_id, trade_id, accept)) = evaluate_pending_bot_trade(game) {
         return game.respond_trade(bot_id, trade_id, accept).is_ok();
     }
@@ -18,15 +16,13 @@ pub fn step_bot(game: &mut GameState) -> bool {
             if !game.players[bidder_id].is_bot {
                 return false;
             }
-            let tile_id = a.tile_id;
-            let current_bid = a.current_bid;
-            let next_bid = if a.highest_bidder.is_none() {
-                MIN_AUCTION_INCREMENT
+            let next_bid = a.min_next_bid();
+            let base_value = a.original_value.max(1_000_000);
+            let max_willing = if a.is_bankruptcy_package {
+                ((base_value as f64) * 0.85) as i64
             } else {
-                current_bid + MIN_AUCTION_INCREMENT
+                ((base_value as f64) * 1.1) as i64
             };
-            let base_price = game.board[tile_id].purchase_price().unwrap_or(1_000_000);
-            let max_willing = ((base_price as f64) * 1.15) as i64;
             let cash = game.players[bidder_id].cash;
             if next_bid <= max_willing && cash - next_bid >= 1_000_000 {
                 game.place_bid(bidder_id, next_bid).is_ok()
@@ -43,15 +39,12 @@ pub fn step_bot(game: &mut GameState) -> bool {
             if game.players[debtor_id].cash >= amount {
                 return game.pay_debt(debtor_id).is_ok();
             }
-            // Coba jual rumah/hotel dulu
             if let Some(tid) = find_sellable_house(game, debtor_id) {
                 return game.sell_house(debtor_id, tid).is_ok();
             }
-            // Coba gadai properti
             if let Some(tid) = find_mortgageable_tile(game, debtor_id) {
                 return game.mortgage_property(debtor_id, tid).is_ok();
             }
-            // Tidak ada cara lagi -> bangkrut
             game.declare_bankruptcy(debtor_id).is_ok()
         }
         TurnPhase::AwaitingRoll => {
@@ -63,7 +56,9 @@ pub fn step_bot(game: &mut GameState) -> bool {
                 if game.players[pid].jail_free_cards > 0 {
                     return game.use_jail_free_card(pid).is_ok();
                 }
-                if game.players[pid].cash >= JAIL_BAIL + 2_000_000 && game.players[pid].jail_turns >= 1 {
+                if game.players[pid].cash >= JAIL_BAIL + 2_000_000
+                    && game.players[pid].jail_turns >= 1
+                {
                     return game.pay_jail_bail(pid).is_ok();
                 }
             }
@@ -76,7 +71,6 @@ pub fn step_bot(game: &mut GameState) -> bool {
             }
             let tid = *tile_id;
             let price = game.board[tid].purchase_price().unwrap_or(i64::MAX);
-            // Bot membeli jika setelah beli masih punya cadangan minimal Rp 1.500.000
             if game.players[pid].cash >= price + 1_500_000 {
                 game.buy_property(pid).is_ok()
             } else {
@@ -88,13 +82,13 @@ pub fn step_bot(game: &mut GameState) -> bool {
             if !game.players[pid].is_bot {
                 return false;
             }
-            // Tebus gadai jika kas melimpah
-            if let Some(tid) = find_unmortgageable_tile(game, pid) {
-                return game.unmortgage_property(pid, tid).is_ok();
-            }
-            // Bangun rumah jika punya grup lengkap & kas cukup aman
-            if let Some(tid) = find_buildable_tile(game, pid) {
-                return game.build_house(pid, tid).is_ok();
+            if !game.players[pid].in_jail {
+                if let Some(tid) = find_unmortgageable_tile(game, pid) {
+                    return game.unmortgage_property(pid, tid).is_ok();
+                }
+                if let Some(tid) = find_buildable_tile(game, pid) {
+                    return game.build_house(pid, tid).is_ok();
+                }
             }
             game.end_turn(pid).is_ok()
         }
@@ -136,6 +130,7 @@ fn evaluate_pending_bot_trade(game: &GameState) -> Option<(usize, u64, bool)> {
 }
 
 fn find_buildable_tile(game: &GameState, pid: usize) -> Option<usize> {
+    let has_free = game.players[pid].free_upgrades > 0;
     let groups = [
         ColorGroup::Orange,
         ColorGroup::Red,
@@ -165,7 +160,7 @@ fn find_buildable_tile(game: &GameState, pid: usize) -> Option<usize> {
         for &tid in g.tiles() {
             if game.tile_states[tid].houses == min_h {
                 if let TileKind::Property { house_cost, .. } = game.board[tid].kind {
-                    if game.players[pid].cash >= house_cost + 2_500_000 {
+                    if has_free || game.players[pid].cash >= house_cost + 2_500_000 {
                         return Some(tid);
                     }
                 }
