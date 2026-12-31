@@ -561,43 +561,73 @@
     diceAnimFrame = requestAnimationFrame(frame);
   }
 
-  let moveAnimTimer = null;
+  const moveAnims = {};
+
+  function cancelPawnAnim(pid) {
+    const entry = moveAnims[pid];
+    if (!entry) return;
+    if (entry.timeoutId) clearTimeout(entry.timeoutId);
+    if (entry.intervalId) clearInterval(entry.intervalId);
+    delete moveAnims[pid];
+    if (state.hoppingPlayer === pid) state.hoppingPlayer = null;
+  }
+
+  function cancelAllPawnAnims() {
+    Object.keys(moveAnims).forEach((k) => cancelPawnAnim(Number(k)));
+  }
+
   function runPawnStepAnimation(move) {
-    if (moveAnimTimer) {
-      clearInterval(moveAnimTimer);
-      moveAnimTimer = null;
-    }
     const { player_id, from, to, teleport } = move;
-    if (teleport || from === to) {
+    cancelPawnAnim(player_id);
+
+    const stepsTotal = (to - from + 40) % 40;
+    if (teleport || stepsTotal === 0) {
       state.displayedPos[player_id] = to;
       state.hoppingPlayer = player_id;
       renderBoard();
-      setTimeout(() => {
-        state.hoppingPlayer = null;
+      const tId = setTimeout(() => {
+        if (state.hoppingPlayer === player_id) state.hoppingPlayer = null;
+        delete moveAnims[player_id];
         renderBoard();
       }, 240);
+      moveAnims[player_id] = { timeoutId: tId, intervalId: null, targetPos: to };
       return;
     }
 
     let cur = from;
+    let stepsLeft = stepsTotal;
     state.displayedPos[player_id] = cur;
     renderBoard();
 
-    // Start walking right after the dice finish throwing & bouncing across the board
-    setTimeout(() => {
-      moveAnimTimer = setInterval(() => {
+    const entry = { timeoutId: null, intervalId: null, targetPos: to };
+    moveAnims[player_id] = entry;
+
+    // Mulai melangkah tepat setelah animasi lempar dadu selesai
+    entry.timeoutId = setTimeout(() => {
+      entry.timeoutId = null;
+      if (moveAnims[player_id] !== entry) return;
+
+      entry.intervalId = setInterval(() => {
+        if (moveAnims[player_id] !== entry) {
+          clearInterval(entry.intervalId);
+          return;
+        }
         cur = (cur + 1) % 40;
+        stepsLeft -= 1;
         state.displayedPos[player_id] = cur;
         state.hoppingPlayer = player_id;
         playStepTap();
         renderBoard();
-        if (cur === to) {
-          clearInterval(moveAnimTimer);
-          moveAnimTimer = null;
-          setTimeout(() => {
-            state.hoppingPlayer = null;
+
+        if (stepsLeft <= 0 || cur === to) {
+          state.displayedPos[player_id] = to;
+          clearInterval(entry.intervalId);
+          entry.intervalId = null;
+          entry.timeoutId = setTimeout(() => {
+            if (state.hoppingPlayer === player_id) state.hoppingPlayer = null;
+            if (moveAnims[player_id] === entry) delete moveAnims[player_id];
             renderBoard();
-          }, 220);
+          }, 200);
         }
       }, 135);
     }, 940);
@@ -716,6 +746,7 @@
       return;
     }
     if (msg.type === "state") {
+      const hadState = Boolean(state.game);
       const wasPlaying = Boolean(state.game && state.game.phase.phase !== "lobby");
       const wasFinished = Boolean(state.game && state.game.phase.phase === "finished");
       const prevPopupSeq = state.lastPopupSeq;
@@ -735,7 +766,23 @@
         playWinSound();
       }
 
-      // Track cash deltas (+Rp / -Rp) for floating notifications & coin SFX
+      // Sinkronisasi awal (baru masuk / reconnect room): jangan putar ulang animasi lama!
+      if (!hadState) {
+        cancelAllPawnAnims();
+        state.lastDiceSeq = state.game.dice_seq || 0;
+        state.lastMoveSeq = state.game.last_move?.seq || 0;
+        state.lastPopupSeq = state.game.popup_seq || 0;
+        state.lastParkingSeq = state.game.last_parking_ambush?.seq || 0;
+        state.lastChatCount = state.chat.length;
+        state.game.players.forEach((p) => {
+          state.displayedPos[p.id] = p.position;
+          state.prevCash[p.id] = p.cash;
+        });
+        renderAll();
+        return;
+      }
+
+      // Track cash deltas (+k / -k) for floating notifications & coin SFX
       let anyGain = false;
       let anySpend = false;
       state.game.players.forEach((p) => {
@@ -752,35 +799,40 @@
       if (anyGain) playGainSound();
       else if (anySpend) playCoinSound();
 
-      // Sync displayedPos for players not currently animating
-      state.game.players.forEach((p) => {
-        if (state.displayedPos[p.id] === undefined) {
-          state.displayedPos[p.id] = p.position;
-        }
-      });
-
-      // Trigger Dice Shake Animation on new roll
+      // Trigger Dice Throw Animation on new roll
       if (state.game.dice_seq && state.game.dice_seq !== prevDiceSeq && state.game.last_dice) {
         state.lastDiceSeq = state.game.dice_seq;
-        if (prevDiceSeq > 0 || isNowPlaying) {
-          runDiceShakeAnimation(state.game.last_dice[0], state.game.last_dice[1]);
-        }
+        runDiceShakeAnimation(state.game.last_dice[0], state.game.last_dice[1]);
       }
 
-      // Trigger Step-by-Step Pawn Animation on new move
+      // Trigger Step-by-Step Pawn Animation ONLY on a genuinely new move
       if (state.game.last_move && state.game.last_move.seq !== prevMoveSeq) {
         state.lastMoveSeq = state.game.last_move.seq;
+        const movingPid = state.game.last_move.player_id;
+        // Sinkronkan pemain lain yang tidak sedang beranimasi
+        state.game.players.forEach((p) => {
+          if (p.id !== movingPid && !moveAnims[p.id]) {
+            state.displayedPos[p.id] = p.position;
+          }
+        });
         runPawnStepAnimation(state.game.last_move);
       } else {
+        // Jangan timpa posisi pemain yang animasi jalannya masih berlangsung menuju posisi server saat ini
         state.game.players.forEach((p) => {
-          state.displayedPos[p.id] = p.position;
+          const anim = moveAnims[p.id];
+          if (!anim) {
+            state.displayedPos[p.id] = p.position;
+          } else if (anim.targetPos !== p.position) {
+            cancelPawnAnim(p.id);
+            state.displayedPos[p.id] = p.position;
+          }
         });
       }
 
       // Trigger Animated Card / Sabang / Bonus Popup
       if (state.game.popup_seq && state.game.popup_seq !== prevPopupSeq) {
         state.lastPopupSeq = state.game.popup_seq;
-        if (prevPopupSeq > 0 && state.game.last_popup) {
+        if (state.game.last_popup) {
           const popupCopy = state.game.last_popup;
           const delay = state.game.last_move ? 1450 : 120;
           setTimeout(() => showEventPopup(popupCopy), delay);
@@ -790,10 +842,8 @@
       // Trigger Tukang Parkir Ambush Banner (delayed gently after pawn finishes stepping)
       if (state.game.last_parking_ambush && state.game.last_parking_ambush.seq !== prevParkingSeq) {
         state.lastParkingSeq = state.game.last_parking_ambush.seq;
-        if (prevParkingSeq > 0 || isNowPlaying) {
-          const ambushCopy = state.game.last_parking_ambush;
-          setTimeout(() => showParkingAmbushBanner(ambushCopy), 1350);
-        }
+        const ambushCopy = state.game.last_parking_ambush;
+        setTimeout(() => showParkingAmbushBanner(ambushCopy), 1350);
       }
 
       if (state.chat.length > state.lastChatCount && (!state.activityOpen || state.activeActTab !== "chat")) {
@@ -1961,6 +2011,12 @@
 
   function leaveRoom() {
     clearSession();
+    cancelAllPawnAnims();
+    if (diceAnimFrame) {
+      cancelAnimationFrame(diceAnimFrame);
+      diceAnimFrame = null;
+      state.diceAnimating = false;
+    }
     state.roomCode = null;
     state.playerId = null;
     state.token = null;
