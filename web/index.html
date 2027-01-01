@@ -88,7 +88,7 @@
         <section id="liveRooms" class="live-rooms hidden" aria-labelledby="liveRoomsTitle">
           <h2 id="liveRoomsTitle" class="field-label">Sedang berjalan</h2>
           <ul id="liveRoomsList"></ul>
-          <p class="muted-xs">Mau ikut? Minta kode room ke mereka.</p>
+          <p class="muted-xs">Mau ikut atau menonton? Minta kode room ke mereka.</p>
         </section>
 
         <div id="lanHintBox" class="panel-foot"></div>
@@ -116,8 +116,14 @@
           <div id="lobbyPlayersList" class="lobby-list"></div>
         </div>
 
+        <div id="lobbyWatchers" class="field hidden">
+          <span class="field-label">Penonton</span>
+          <div id="lobbyWatchersList" class="lobby-list"></div>
+        </div>
+
         <div class="lobby-cta">
           <p id="lobbyWaitText" class="muted-xs">Nunggu host mulai main</p>
+          <button id="btnTakeSeat" class="btn-primary btn-lg hidden">Ikut main</button>
           <button id="btnStartGame" class="btn-primary btn-lg hidden">Mulai main</button>
           <button id="btnLeaveLobby" class="btn-quiet">Keluar room</button>
         </div>
@@ -140,6 +146,7 @@
           <button id="hudRoomPill" class="hud-chip clickable" title="Salin link undangan"><i data-icon="copy" data-size="16"></i><strong id="hudRoomCode">-----</strong></button>
           <div class="hud-chip" id="hudRoundPill">Ronde 1</div>
           <div class="hud-chip" id="hudPotPill" title="Isi Pot Bonus di sudut kiri atas"><i data-icon="gift" data-size="16"></i><span class="chip-label">Pot Bonus</span><strong id="hudPotAmount">500k</strong></div>
+          <button id="watchersPill" class="hud-chip clickable hidden" title="Lihat penonton"><i data-icon="eye" data-size="16"></i><strong id="watchersCount">0</strong><span id="watchersBubble" class="hud-bubble hidden"></span></button>
         </div>
         <div class="floating-toolbar">
           <button id="btnOpenTrade" class="tool-text-btn hidden" title="Ajak pemain lain trade"><i data-icon="arrow-left-right" data-size="16"></i><span>Trade</span></button>
@@ -323,6 +330,15 @@
         <label class="switch-row"><span><strong>Musik latar</strong><span class="muted-xs">Diunduh saat dinyalakan, sekitar 500 KB</span></span><input type="checkbox" role="switch" class="switch" id="musicSwitch" /></label>
         <label class="switch-row"><span><strong>Tanda giliran</strong><span class="muted-xs">Bunyi, judul tab berkedip, dan getar di Android</span></span><input type="checkbox" role="switch" class="switch" id="alertSwitch" /></label>
         <label class="switch-row" id="awakeRow"><span><strong>Layar tetap menyala</strong><span class="muted-xs">Selama permainan berjalan</span></span><input type="checkbox" role="switch" class="switch" id="awakeSwitch" /></label>
+      </div>
+    </div>
+
+    <div id="watchersModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="watchersTitle">
+      <div class="modal-backdrop" data-close="watchersModal"></div>
+      <div class="modal-card watchers-card">
+        <div class="modal-head"><h2 id="watchersTitle">Penonton</h2><button class="icon-btn" data-close="watchersModal" aria-label="Tutup"><i data-icon="x" data-size="18"></i></button></div>
+        <div id="watchersList" class="lobby-list"></div>
+        <p class="muted-xs">Penonton bisa ikut main setelah permainan ini selesai, kalau ada kursi kosong</p>
       </div>
     </div>
 

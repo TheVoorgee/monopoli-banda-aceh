@@ -112,7 +112,8 @@ impl Moment {
 }
 
 /// Catatan satu pemain selama satu permainan, dipakai untuk membagikan gelar.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PlayerStats {
     pub rent_received: i64,
     /// Sewa, pajak, denda, dan parkir. Belanja properti dan trade tidak termasuk.

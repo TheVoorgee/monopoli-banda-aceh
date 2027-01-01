@@ -318,11 +318,11 @@ pub struct GameState {
     #[serde(skip)]
     pub held_keep_cards: Vec<CardDef>,
     #[serde(skip)]
-    next_log_id: u64,
+    pub(crate) next_log_id: u64,
     #[serde(skip)]
-    next_trade_id: u64,
+    pub(crate) next_trade_id: u64,
     #[serde(skip)]
-    next_move_seq: u64,
+    pub(crate) next_move_seq: u64,
     #[serde(skip)]
     pub(crate) next_moment_id: u64,
 }
@@ -3129,7 +3129,7 @@ pub fn format_rp(amount: i64) -> String {
     }
 }
 
-fn sanitize_name(raw: &str, fallback: &str) -> String {
+pub(crate) fn sanitize_name(raw: &str, fallback: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return fallback.to_string();

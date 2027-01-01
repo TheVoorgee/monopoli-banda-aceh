@@ -100,6 +100,11 @@
     ws: null,
     roomCode: null,
     playerId: null,
+    /** Terisi kalau kita menonton; saat itu playerId kosong */
+    spectatorId: null,
+    spectators: [],
+    watcherBubble: null,
+    pageVersion: null,
     token: null,
     game: null,
     previewBoard: null,
@@ -195,6 +200,15 @@
     const cls = `hud-bubble${b.fresh ? " fresh" : ""}`;
     b.fresh = false;
     return `<div class="${cls}">${esc(b.text)}</div>`;
+  }
+
+  /** Penonton tidak punya baris sendiri, jadi balonnya keluar dari tombol penonton. */
+  function showWatcherBubble(spectatorId, text) {
+    const who = state.spectators.find((s) => s.id === spectatorId);
+    if (!who) return;
+    state.watcherBubble = { text: `${who.name}: ${text}`, until: performance.now() + BUBBLE_MS, fresh: true };
+    renderWatchersPill();
+    setTimeout(() => state.game && renderWatchersPill(), BUBBLE_MS + 20);
   }
 
   function toggleReactMenu(open) {
@@ -764,6 +778,7 @@
         toast("Koneksi terputus, menyambung ulang", true);
         setTimeout(() => {
           if (state.roomCode && state.token) {
+            reloadIfUpdated();
             const saved = loadSavedSession();
             sendAction({
               type: "join_room",
@@ -775,6 +790,16 @@
         }, 1600);
       }
     });
+  }
+
+  /** Server yang baru diperbarui bisa berbeda bahasa dengan halaman lama yang masih terbuka. */
+  function reloadIfUpdated() {
+    fetch("/api/info")
+      .then((r) => r.json())
+      .then((info) => {
+        if (state.pageVersion && info.version !== state.pageVersion) location.reload();
+      })
+      .catch(() => {});
   }
 
   function sendAction(payload) {
@@ -794,6 +819,8 @@
     if (msg.type === "joined") {
       state.roomCode = msg.room_code;
       state.playerId = msg.player_id;
+      state.spectatorId = msg.spectator_id;
+      state.greetWatcher = msg.spectator_id !== null && msg.token !== loadSavedSession()?.token;
       state.token = msg.token;
       const nameInput = $("inputPlayerName").value.trim() || loadSavedSession()?.name || "Pemain";
       saveSession(msg.room_code, msg.token, nameInput);
@@ -801,7 +828,9 @@
       return;
     }
     if (msg.type === "reaction") {
-      if (state.game?.players[msg.player_id]) showBubble(msg.player_id, msg.text);
+      if (!state.game) return;
+      if (msg.player_id === null) showWatcherBubble(msg.spectator_id, msg.text);
+      else if (state.game.players[msg.player_id]) showBubble(msg.player_id, msg.text);
       return;
     }
     if (msg.type === "state") {
@@ -815,6 +844,12 @@
       state.roomCode = msg.room_code;
       state.game = msg.state;
       state.chat = msg.chat || [];
+      state.spectators = msg.spectators || [];
+      if (state.greetWatcher) {
+        state.greetWatcher = false;
+        const why = state.game.phase.phase === "lobby" ? "Kursinya sudah penuh" : "Permainannya sudah berjalan";
+        toast(`${why}, kamu masuk sebagai penonton`);
+      }
       state.turnEndsAt = msg.turn_ms_left == null ? null : performance.now() + msg.turn_ms_left;
       announceNewTrades(hadState);
       if (hadState && !wasAutopilot && state.game.players[state.playerId]?.autopilot) {
@@ -829,7 +864,7 @@
         // "Main Lagi": room yang sama kembali ke lobby, semua nomor urut event mulai dari nol
         resetGameTracking();
         closePropertyDrawer();
-        ["tradeModal", "leaderboardModal", "cardChoiceModal"].forEach(closeModal);
+        ["tradeModal", "leaderboardModal", "cardChoiceModal", "watchersModal"].forEach(closeModal);
         resetCamera(false);
       }
       const justFinished = !wasFinished && state.game.phase.phase === "finished";
@@ -963,6 +998,7 @@
       .then((r) => r.json())
       .then((info) => {
         state.serverInfo = info;
+        state.pageVersion ||= info.version;
         renderServerInfo(info);
         renderLiveRooms(info.rooms || [], info.hidden_rooms || 0);
         // Alamat untuk teman di lobby baru diketahui setelah ini
@@ -1006,14 +1042,17 @@
   function renderLiveRooms(rooms, hidden) {
     $("liveRooms").classList.toggle("hidden", !rooms.length);
     const names = new Intl.ListFormat("id", { type: "conjunction" });
-    const minutes = (secs) => Math.max(1, Math.round(secs / 60));
+    const span = (secs) => {
+      const minutes = Math.max(1, Math.round(secs / 60));
+      return minutes < 90 ? `${minutes} menit` : `${Math.round(minutes / 60)} jam`;
+    };
     const rows = rooms.map((r) => {
       const where = r.in_lobby ? "Menunggu di lobby" : `Ronde ${r.round_number}`;
       const status = !r.online_count
-        ? `ditinggal ${minutes(r.idle_secs)} menit`
+        ? `ditinggal ${span(r.idle_secs)}`
         : r.idle_secs < 120
           ? `${r.online_count} online`
-          : `sepi ${minutes(r.idle_secs)} menit`;
+          : `sepi ${span(r.idle_secs)}`;
       return `
         <li class="live-room${r.online_count && r.idle_secs < 120 ? " active" : ""}">
           <strong>${esc(names.format(r.names))}</strong>
@@ -1045,7 +1084,7 @@
     $("hudRightPlayers").classList.toggle("hidden", !isPlaying);
     $("activityDock").classList.toggle("hidden", !isPlaying);
     $("actionDock").classList.toggle("hidden", !isPlaying);
-    $("btnOpenTrade").classList.toggle("hidden", !isPlaying);
+    $("btnOpenTrade").classList.toggle("hidden", !isPlaying || !canDeal(state.game));
     window.Device.setPlaying(isPlaying && state.game.phase.phase !== "finished");
 
     if (state.stripTurn !== state.game?.turn_number) {
@@ -1071,6 +1110,8 @@
   function renderLobby() {
     const g = state.game;
     const isHost = state.playerId === g.host_id;
+    const watching = state.spectatorId !== null;
+    const seatOpen = g.players.length < (g.max_players || 6);
     $("lobbyRoomCode").textContent = state.roomCode;
     $("inviteUrlInput").value = buildInviteUrl();
     $("lobbyPlayerCount").textContent = g.players.length;
@@ -1084,7 +1125,14 @@
       ? g.players.length < 2
         ? "Minimal dua pemain. Ajak teman atau tambah bot"
         : "Semua sudah siap"
-      : "Nunggu host mulai main";
+      : !watching
+        ? "Nunggu host mulai main"
+        : seatOpen
+          ? "Kamu menonton, tapi masih ada kursi kosong"
+          : "Kamu menonton karena kursinya penuh";
+    $("btnTakeSeat").classList.toggle("hidden", !watching || !seatOpen);
+    $("lobbyWatchers").classList.toggle("hidden", !state.spectators.length);
+    renderWatcherRows($("lobbyWatchersList"));
 
     const seats = g.players.map((p) => {
       const tags = [p.token_label];
@@ -1115,13 +1163,60 @@
 
   }
 
+  /** Masih duduk di permainan, jadi boleh trade. Penonton dan yang bangkrut tidak. */
+  function canDeal(g) {
+    const me = g.players[state.playerId];
+    return Boolean(me && !me.bankrupt && g.phase.phase !== "finished");
+  }
+
+  function renderWatcherRows(box) {
+    const isHost = state.playerId === state.game.host_id;
+    box.innerHTML = state.spectators
+      .map((s) => {
+        const removeBtn = isHost
+          ? `<button class="icon-btn" data-kick-watcher="${s.id}" title="Keluarkan ${esc(s.name)}" aria-label="Keluarkan ${esc(s.name)}">${icon("x", 16)}</button>`
+          : "";
+        return `
+        <div class="seat">
+          <span class="watcher-eye">${icon("eye", 18)}</span>
+          <div class="seat-main">
+            <div class="seat-name">${esc(s.name)}${s.id === state.spectatorId ? `<span class="you-tag">Kamu</span>` : ""}</div>
+            ${s.connected ? "" : `<div class="muted-xs">Terputus</div>`}
+          </div>
+          ${removeBtn}
+        </div>`;
+      })
+      .join("");
+    box.querySelectorAll("[data-kick-watcher]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        sendAction({ type: "kick_spectator", spectator_id: Number(btn.dataset.kickWatcher) })
+      );
+    });
+  }
+
+  function renderWatchersPill() {
+    const n = state.spectators.length;
+    const pill = $("watchersPill");
+    pill.classList.toggle("hidden", !n);
+    pill.setAttribute("aria-label", `${n} penonton`);
+    $("watchersCount").textContent = n;
+    const b = state.watcherBubble;
+    const showing = Boolean(b && b.until > performance.now());
+    const el = $("watchersBubble");
+    el.className = `hud-bubble${showing ? (b.fresh ? " fresh" : "") : " hidden"}`;
+    el.textContent = showing ? b.text : "";
+    if (showing) b.fresh = false;
+    if (n) renderWatcherRows($("watchersList"));
+    else closeModal("watchersModal");
+  }
+
   function kickPlayer(pid) {
     const p = state.game?.players[pid];
     if (!p) return;
     const inLobby = state.game.phase.phase === "lobby";
     const question = inLobby
       ? `Keluarkan ${p.name} dari lobby?`
-      : `Keluarkan ${p.name}? Kursinya diteruskan Bot dan dia tidak bisa masuk lagi.`;
+      : `Keluarkan ${p.name}? Kursinya diteruskan Bot, dan dia hanya bisa kembali sebagai penonton.`;
     if (p.is_bot || confirm(question)) sendAction({ type: "kick_player", player_id: pid });
   }
 
@@ -1443,7 +1538,7 @@
         if (canModerate) {
           buttons.push(`<button class="icon-btn" data-kick="${p.id}" title="Keluarkan ${esc(p.name)}" aria-label="Keluarkan ${esc(p.name)}">${icon("x", 16)}</button>`);
         }
-        buttons.push(`<button class="icon-btn" data-quick-trade="${p.id}" title="Trade dengan ${esc(p.name)}" aria-label="Trade dengan ${esc(p.name)}">${icon("arrow-left-right", 16)}</button>`);
+        if (canDeal(g)) buttons.push(`<button class="icon-btn" data-quick-trade="${p.id}" title="Trade dengan ${esc(p.name)}" aria-label="Trade dengan ${esc(p.name)}">${icon("arrow-left-right", 16)}</button>`);
       }
 
       const where = [g.board[p.position]?.name || "", ...playerBadges(p)];
@@ -1557,6 +1652,7 @@
     $("actionDock").classList.toggle("my-turn", isMyTurn && ph.phase !== "finished");
 
     renderPlayersList(g);
+    renderWatchersPill();
 
     // Tawaran trade yang masih menunggu jawaban
     const isHuman = (pid) => !g.players[pid]?.is_bot;
@@ -1603,6 +1699,7 @@
     renderChat();
 
     renderActionDock();
+    renderWatchNote(g);
     renderCardChoiceModal();
   }
 
@@ -1695,6 +1792,20 @@
         .forEach((t) => toast(`${state.game.players[t.from_player].name} menawarkan trade untukmu`));
     }
     state.lastTradeId = newest;
+  }
+
+  /** Tempat tombol aksi dibiarkan kosong kalau bukan gilirannya; untuk penonton, jelaskan kenapa. */
+  function renderWatchNote(g) {
+    const right = $("actionDockRight");
+    const bankrupt = Boolean(g.players[state.playerId]?.bankrupt);
+    if ((state.spectatorId === null && !bankrupt) || right.childElementCount) return;
+    const paused = g.players.every((p) => p.is_bot || !p.connected);
+    const text = paused
+      ? "Dijeda sampai pemainnya kembali"
+      : bankrupt
+        ? "Kamu bangkrut, sekarang menonton"
+        : "Kamu menonton";
+    right.innerHTML = `<span class="watch-note">${icon("eye", 16)}${text}</span>`;
   }
 
   function renderActionDock() {
@@ -2101,7 +2212,7 @@
         addAction(`Tebus gadai, ${formatCompact(cost)}`, "btn-primary", () => sendAction({ type: "unmortgage", tile_id: tileId }), !canManage || me.cash < cost);
       }
       if (note) box.insertAdjacentHTML("beforeend", `<p class="deed-note">${note}</p>`);
-    } else if (isPlaying && owner && !owner.bankrupt) {
+    } else if (isPlaying && owner && !owner.bankrupt && canDeal(g)) {
       addAction(`Ajak ${owner.name} trade`, "btn-primary", () => openTradeModal(owner.id, tileId));
     }
   }
@@ -2495,12 +2606,14 @@
     resetGameTracking();
     state.roomCode = null;
     state.playerId = null;
+    state.spectatorId = null;
+    state.spectators = [];
     state.token = null;
     state.game = null;
     state.chat = [];
     state.lastChatCount = 0;
     closePropertyDrawer();
-    ["tradeModal", "leaderboardModal", "cardChoiceModal"].forEach(closeModal);
+    ["tradeModal", "leaderboardModal", "cardChoiceModal", "watchersModal"].forEach(closeModal);
     if (state.ws) {
       state.ws.close();
       state.ws = null;
@@ -2528,7 +2641,7 @@
       if (e.key === "Escape") {
         closePropertyDrawer();
         toggleReactMenu(false);
-        ["startModal", "tradeModal", "rulesModal", "leaderboardModal", "soundModal"].forEach(closeModal);
+        ["startModal", "tradeModal", "rulesModal", "leaderboardModal", "soundModal", "watchersModal"].forEach(closeModal);
         return;
       }
       if (!state.game || state.game.phase.phase === "lobby") return;
@@ -2620,6 +2733,8 @@
     $("btnReconnect").addEventListener("click", reconnectSaved);
 
     $("btnAddBot").addEventListener("click", () => sendAction({ type: "add_bot", name: null }));
+    $("btnTakeSeat").addEventListener("click", () => sendAction({ type: "take_seat" }));
+    $("watchersPill").addEventListener("click", () => $("watchersModal").classList.remove("hidden"));
     $("btnStartGame").addEventListener("click", () => $("startModal").classList.remove("hidden"));
     $("startForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -2642,9 +2757,12 @@
 
     const confirmLeave = () => {
       const running = state.game && !["lobby", "finished"].includes(state.game.phase.phase);
-      const question = running
-        ? "Keluar permanen? Kursimu diteruskan Bot dan kamu tidak bisa masuk lagi.\n\nKalau cuma mau pergi sebentar, pakai tombol Giliran otomatis."
-        : "Keluar dari room saat ini?";
+      let question = "Keluar dari room saat ini?";
+      if (state.spectatorId !== null) question = "Berhenti menonton?";
+      else if (running && canDeal(state.game)) {
+        question =
+          "Keluar permanen? Kursimu diteruskan Bot, dan kamu hanya bisa kembali sebagai penonton.\n\nKalau cuma mau pergi sebentar, pakai tombol Giliran otomatis.";
+      }
       if (confirm(question)) leaveRoom();
     };
     $("btnLeaveRoom").addEventListener("click", confirmLeave);

@@ -30,10 +30,15 @@ start() {
   if [[ -n ${APP_ENV:-} ]]; then
     extra_env+=(-e "APP_ENV=$APP_ENV")
   fi
+  # Room disimpan di sini supaya permainan berlanjut di versi berikutnya. Server berjalan sebagai uid 1000.
+  install -d -o 1000 -g 1000 -m 700 "$state/rooms"
+  # Diberi waktu menyimpan dulu; `rm -f` saja langsung mematikannya
+  docker stop -t 10 "$name" >/dev/null 2>&1 || true
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --restart unless-stopped \
     --memory 256m --read-only --cap-drop ALL --security-opt no-new-privileges \
     "${extra_env[@]}" \
+    -v "$state/rooms:/data" -e DATA_DIR=/data \
     -p "$port:3000" "$1" >/dev/null
 }
 

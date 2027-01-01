@@ -8,6 +8,8 @@ Game papan **Monopoli 3D Klasik 40 Petak** bertema kota **Banda Aceh** dengan en
 - **Papan Datar atau 3D**: Permainan dibuka tegak dari atas supaya mudah dibaca. Tombol kubus beralih ke 3D, dan pilihanmu diingat. Papan dapat diputar (drag), digeser (Shift/klik-kanan + drag), dan di-zoom (scroll).
 - **Multiplayer Real-Time LAN & Online**: Kapasitas meja 2–6 pemain, kode room 5 huruf, deteksi IP LAN otomatis, *reconnect* otomatis, obrolan room, dan Bot AI opsional.
 - **Tahan Putus & AFK**: Pemain yang terputus lebih dari 45 detik digantikan *autopilot* sampai kembali; tombol robot menitipkan giliran sendiri, dan host bisa menandai AFK atau mengeluarkan pemain. Host pindah otomatis kalau host lama pergi.
+- **Penonton**: Teman yang datang saat permainan berjalan atau kursinya penuh otomatis menonton, paling banyak 10 orang. Penonton bisa mengobrol dan memberi reaksi, lalu ikut duduk di *Main lagi* kalau ada kursi.
+- **Permainan Tersimpan**: Permainan berlanjut setelah server dimulai ulang atau diperbarui, dan menunggu sampai 24 jam kalau semua pemain pergi.
 - **Dua Mode**: Saat host menekan *Mulai main*, game bertanya mau main sampai bangkrut (default) atau dibatasi 20 / 35 / 50 ronde dengan pemenang kekayaan bersih terbanyak. Setelah selesai, **Main lagi** di room yang sama.
 - **Batas Waktu**: 45 detik, 90 detik (default), 3 menit, atau bebas untuk tiap keputusan. Waktu habis berarti satu langkah otomatis; dua kali berturut-turut, pemain dianggap pergi dan *autopilot* menyala.
 - **Bot Bisa Menawar**: Bot mengajukan trade untuk melengkapi warnanya, dengan harga yang sama seperti yang ia minta kalau kamu yang menawar.
@@ -70,7 +72,7 @@ Ganti PIN contoh di atas (harus 6 digit). Alamatnya hilang setelah perintah dihe
 
 Setelah statusnya `active`, buat room dari URL publik itu. Kalau muncul 502 atau timeout, pastikan firewall host mengizinkan port 3000 dari interface NetBird (`wt0` di Linux).
 
-State permainan hanya disimpan di memori: kalau server dimatikan, room yang sedang berjalan hilang.
+Isi `DATA_DIR` dengan sebuah folder supaya room disimpan dan bisa dilanjutkan setelah server dinyalakan lagi, misalnya `DATA_DIR=data cargo run --release`. Tanpa itu, room hilang saat server dimatikan.
 
 ## Pengembangan
 ```bash
