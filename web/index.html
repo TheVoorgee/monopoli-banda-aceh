@@ -23,12 +23,22 @@
       <div class="brand-block">
         <svg class="brand-mark" viewBox="0 0 100 88" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 84V42C8 29 26 28 34 20C41 13 46 9 50 3C54 9 59 13 66 20C74 28 92 29 92 42V84Z"/><path d="M18 84V46C18 36 33 35 40 28C45 23 48 20 50 16C52 20 55 23 60 28C67 35 82 36 82 46V84Z"/><path d="M50 32C43 38 43 45 50 51C57 45 57 38 50 32ZM33 58C27 63 27 71 33 77C39 71 39 63 33 58ZM67 58C61 63 61 71 67 77C73 71 73 63 67 58Z"/><path d="M50 51V84M18 55H82"/></svg>
         <div>
-          <h1 class="brand-title">Monopoli Banda Aceh</h1>
+          <div class="brand-title-row">
+            <h1 class="brand-title">Monopoli Banda Aceh</h1>
+            <span id="envBadge" class="env-badge hidden"></span>
+          </div>
           <p class="brand-sub">Keliling kota bareng teman, dari Ulee Lheue sampai Kuta Raja</p>
         </div>
       </div>
 
       <div id="landingPanel" class="panel-mode">
+        <div id="maintenanceBanner" class="maintenance-card hidden" role="alert">
+          <i data-icon="triangle-alert" data-size="18"></i>
+          <div>
+            <div class="reconnect-title">Server bersiap update</div>
+            <div id="maintenanceText" class="muted-xs"></div>
+          </div>
+        </div>
         <div id="reconnectBanner" class="reconnect-card hidden">
           <div>
             <div class="reconnect-title">Lanjutkan game terakhir</div>

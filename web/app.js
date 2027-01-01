@@ -2512,8 +2512,35 @@
       .then((r) => r.json())
       .then((info) => {
         state.serverInfo = info;
-        $("lanHintBox").innerHTML =
-          `Alamat untuk teman <strong>${esc(shareBaseUrl())}</strong>`;
+        const envBadge = $("envBadge");
+        if (envBadge) {
+          if (info.env_label) {
+            envBadge.textContent = info.env_label.toUpperCase();
+            envBadge.classList.remove("hidden");
+          } else {
+            envBadge.classList.add("hidden");
+          }
+        }
+        const mBanner = $("maintenanceBanner");
+        if (mBanner) {
+          mBanner.classList.toggle("hidden", !info.maintenance);
+          $("maintenanceText").textContent = info.maintenance_message || "";
+          $("btnCreateRoom").disabled = Boolean(info.maintenance);
+        }
+        const verParts = [];
+        if (info.version) verParts.push(`Versi ${esc(info.version)}`);
+        if (typeof info.online_players === "number") {
+          verParts.push(`${info.online_players} online`);
+        }
+        const adminLink = info.admin_enabled
+          ? `<a href="/admin" class="admin-link">Admin</a>`
+          : "";
+        $("lanHintBox").innerHTML = `
+          <div>Alamat untuk teman <strong>${esc(shareBaseUrl())}</strong></div>
+          <div class="server-meta-row">
+            <span>${verParts.join(" • ")}</span>
+            ${adminLink}
+          </div>`;
         if (state.game) renderAll();
       })
       .catch(() => {});

@@ -189,6 +189,18 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .brand-mark { width: 52px; height: 46px; flex: none; color: var(--gold); }
 .brand-mark path { stroke-width: 3; }
 .brand-title { font-size: 24px; line-height: 28px; }
+.brand-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.env-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(219, 169, 69, 0.18);
+  border: 1px solid rgba(219, 169, 69, 0.45);
+  color: var(--gold);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
 .brand-sub { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--text-2); }
 .panel-mode { flex: 1; display: flex; flex-direction: column; gap: 24px; }
 .setup-group { display: flex; flex-direction: column; gap: 16px; }
@@ -210,11 +222,16 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .code-box { width: 100%; min-height: 52px !important; padding: 0 !important; text-align: center; text-transform: uppercase; font: 500 22px/1 var(--display) !important; }
 
 .reconnect-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 16px; border-radius: var(--radius-m); background: var(--surface-2); }
+.maintenance-card { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--radius-m); background: rgba(219, 169, 69, 0.12); border: 1px solid rgba(219, 169, 69, 0.35); color: var(--gold); }
+.maintenance-card .reconnect-title { color: var(--text); }
 .reconnect-title { font-weight: 600; }
-.panel-foot { margin-top: auto; font-size: 13px; color: var(--text-3); }
+.panel-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-3); }
 .install-box { margin-top: 8px; }
 .install-box .btn-quiet { margin-left: -12px; }
 .panel-foot strong { color: var(--text-2); font-weight: 500; user-select: all; }
+.server-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); }
+.admin-link { color: var(--text-2); text-decoration: none; font-weight: 600; }
+.admin-link:hover { color: var(--gold); text-decoration: underline; }
 
 /* Kode room tampil seperti tiket kapal */
 .ticket {
@@ -1057,4 +1074,51 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* ---------- Halaman Panel Admin (/admin) ---------- */
+.admin-body { overflow: auto; background: var(--surface-0); }
+.admin-shell { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+.admin-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.admin-brand { display: flex; align-items: center; gap: 12px; }
+.admin-title-row { display: flex; align-items: center; gap: 8px; }
+.admin-topbar h1 { font-size: 22px; line-height: 26px; }
+.admin-back { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-s); background: var(--surface-2); color: var(--text); text-decoration: none; }
+.admin-back:hover { background: var(--surface-3); }
+.admin-top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.admin-top-actions a { text-decoration: none; }
+.admin-card { padding: 20px; border-radius: var(--radius-l); background: var(--surface-1); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.admin-center-card { width: min(440px, 100%); margin: 32px auto; }
+.admin-card-head { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.admin-card-head h2 { font-size: 18px; line-height: 22px; }
+.admin-card code { padding: 1px 5px; border-radius: 4px; background: var(--surface-2); color: var(--gold); font-size: 12px; }
+.admin-form { display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+.admin-dashboard { display: flex; flex-direction: column; gap: 16px; }
+.admin-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.admin-stat-card { padding: 16px; border-radius: var(--radius-m); background: var(--surface-1); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.admin-stat-card strong { font: 600 24px/28px var(--display); color: var(--text); }
+.text-good { color: var(--good); }
+.text-warn { color: var(--gold); }
+.admin-controls-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.admin-inline-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-inline-form input { flex: 1 1 200px; min-width: 0; }
+.admin-quick-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-rooms-list { display: flex; flex-direction: column; gap: 12px; }
+.admin-room-card { padding: 14px; border-radius: var(--radius-m); background: var(--surface-2); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.admin-room-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.admin-room-code { font: 600 18px/22px var(--display); letter-spacing: 0.05em; }
+.admin-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.admin-pill { padding: 2px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text); font-size: 12px; line-height: 16px; font-weight: 600; }
+.admin-pill.warn { background: rgba(219, 169, 69, 0.18); color: var(--gold); }
+.admin-pill.good { background: rgba(88, 189, 139, 0.18); color: var(--good); }
+.admin-pill.muted { color: var(--text-2); }
+.admin-player-list { display: flex; flex-direction: column; gap: 6px; }
+.admin-player-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-s); background: var(--surface-1); }
+.admin-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.admin-player-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.admin-player-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-controls-grid { grid-template-columns: 1fr; }
 }

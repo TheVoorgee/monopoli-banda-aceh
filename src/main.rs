@@ -1,3 +1,4 @@
+mod admin;
 mod board;
 mod bot;
 mod cards;
@@ -10,22 +11,25 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
-use axum::http::header;
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Json};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use futures_util::{SinkExt, StreamExt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
-use crate::room::{ClientMsg, Room, RoomManager, ServerMsg};
+use crate::admin::{AdminAuth, AdminAuthError};
+use crate::room::{AdminRoomSummary, ClientMsg, Room, RoomManager, ServerMsg};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
+const ADMIN_HTML: &str = include_str!("../web/admin.html");
 const STYLES_CSS: &str = include_str!("../web/styles.css");
 const ICONS_JS: &str = include_str!("../web/icons.js");
 const APP_JS: &str = include_str!("../web/app.js");
+const ADMIN_JS: &str = include_str!("../web/admin.js");
 const AUDIO_JS: &str = include_str!("../web/audio.js");
 const CHART_JS: &str = include_str!("../web/chart.js");
 const DEVICE_JS: &str = include_str!("../web/device.js");
@@ -48,8 +52,12 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(50);
 #[derive(Clone)]
 struct AppState {
     manager: RoomManager,
+    admin: AdminAuth,
     port: u16,
     lan_ip: Option<String>,
+    version: String,
+    env_label: Option<String>,
+    started_at: Instant,
 }
 
 #[derive(Serialize)]
@@ -60,6 +68,62 @@ struct ServerInfo {
     local_url: String,
     /// Dibaca `deploy/monopoli-update` supaya update tidak memutus permainan
     active_rooms: usize,
+    online_players: usize,
+    version: String,
+    env_label: Option<String>,
+    maintenance: bool,
+    maintenance_message: Option<String>,
+    admin_enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct AdminLoginReq {
+    password: String,
+}
+
+#[derive(Serialize)]
+struct AdminLoginRes {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct AdminOverviewRes {
+    version: String,
+    env_label: Option<String>,
+    uptime_secs: u64,
+    active_rooms: usize,
+    total_rooms: usize,
+    online_players: usize,
+    maintenance: bool,
+    maintenance_message: Option<String>,
+    rooms: Vec<AdminRoomSummary>,
+}
+
+#[derive(Deserialize)]
+struct AdminKickReq {
+    player_id: usize,
+}
+
+#[derive(Deserialize)]
+struct AdminCloseReq {
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AdminMaintenanceReq {
+    enabled: bool,
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AdminBroadcastReq {
+    message: String,
+}
+
+#[derive(Serialize)]
+struct ApiMessage {
+    ok: bool,
+    message: String,
 }
 
 #[tokio::main]
@@ -76,11 +140,29 @@ async fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(3000);
 
+    let version = std::env::var("APP_VERSION")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("v{}", env!("CARGO_PKG_VERSION")));
+
+    let env_label = std::env::var("APP_ENV")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let admin = AdminAuth::from_env();
+    let admin_enabled = admin.is_enabled();
+
     let lan_ip = detect_lan_ip();
     let state = AppState {
         manager: RoomManager::default(),
+        admin,
         port,
         lan_ip: lan_ip.clone(),
+        version: version.clone(),
+        env_label: env_label.clone(),
+        started_at: Instant::now(),
     };
 
     let app = build_router(state);
@@ -92,6 +174,16 @@ async fn main() {
     println!("  Lokal : http://localhost:{port}");
     if let Some(ip) = &lan_ip {
         println!("  LAN   : http://{ip}:{port}  (bagikan ke teman 1 Wi-Fi)");
+    }
+    println!(
+        "  Versi : {version}{}",
+        env_label
+            .as_deref()
+            .map(|e| format!(" [{e}]"))
+            .unwrap_or_default()
+    );
+    if admin_enabled {
+        println!("  Admin : http://localhost:{port}/admin (aktif via ADMIN_PASSWORD)");
     }
     println!("====================================================");
 
@@ -107,9 +199,11 @@ async fn main() {
 fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(serve_index))
+        .route("/admin", get(serve_admin))
         .route("/styles.css", get(serve_css))
         .route("/icons.js", get(|| async { javascript(ICONS_JS) }))
         .route("/app.js", get(|| async { javascript(APP_JS) }))
+        .route("/admin.js", get(|| async { javascript(ADMIN_JS) }))
         .route("/audio.js", get(|| async { javascript(AUDIO_JS) }))
         .route("/chart.js", get(|| async { javascript(CHART_JS) }))
         .route("/device.js", get(|| async { javascript(DEVICE_JS) }))
@@ -141,6 +235,14 @@ fn build_router(state: AppState) -> Router {
         )
         .route("/api/info", get(serve_info))
         .route("/api/board", get(serve_board))
+        .route("/api/admin/login", post(admin_login))
+        .route("/api/admin/logout", post(admin_logout))
+        .route("/api/admin/overview", get(admin_overview))
+        .route("/api/admin/rooms/{code}/kick", post(admin_kick_player))
+        .route("/api/admin/rooms/{code}/close", post(admin_close_room))
+        .route("/api/admin/cleanup", post(admin_cleanup))
+        .route("/api/admin/maintenance", post(admin_maintenance))
+        .route("/api/admin/broadcast", post(admin_broadcast))
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(ws_handler))
         .with_state(state)
@@ -165,6 +267,10 @@ async fn shutdown_signal() {
 
 async fn serve_index() -> Html<&'static str> {
     Html(INDEX_HTML)
+}
+
+async fn serve_admin() -> Html<&'static str> {
+    Html(ADMIN_HTML)
 }
 
 async fn serve_css() -> impl IntoResponse {
@@ -197,13 +303,205 @@ async fn serve_info(State(st): State<AppState>) -> Json<ServerInfo> {
         .lan_ip
         .as_ref()
         .map(|ip| format!("http://{ip}:{}", st.port));
+    let maintenance_message = st.manager.maintenance_status().await;
     Json(ServerInfo {
         name: "Monopoli Banda Aceh",
         port: st.port,
         lan_url,
         local_url: format!("http://localhost:{}", st.port),
         active_rooms: st.manager.active_rooms().await,
+        online_players: st.manager.online_players().await,
+        version: st.version.clone(),
+        env_label: st.env_label.clone(),
+        maintenance: maintenance_message.is_some(),
+        maintenance_message,
+        admin_enabled: st.admin.is_enabled(),
     })
+}
+
+fn admin_err_response(err: AdminAuthError) -> (StatusCode, Json<ApiMessage>) {
+    match err {
+        AdminAuthError::NotConfigured => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ApiMessage {
+                ok: false,
+                message: "Mode admin belum diaktifkan. Atur environment variable ADMIN_PASSWORD di server.".into(),
+            }),
+        ),
+        AdminAuthError::RateLimited(secs) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(ApiMessage {
+                ok: false,
+                message: format!("Terlalu banyak percobaan gagal. Coba lagi dalam {secs} detik."),
+            }),
+        ),
+        AdminAuthError::InvalidPassword => (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiMessage {
+                ok: false,
+                message: "Password admin salah.".into(),
+            }),
+        ),
+        AdminAuthError::Unauthorized => (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiMessage {
+                ok: false,
+                message: "Sesi admin tidak valid atau sudah berakhir. Silakan masuk lagi.".into(),
+            }),
+        ),
+    }
+}
+
+async fn require_admin(
+    st: &AppState,
+    headers: &HeaderMap,
+) -> Result<String, (StatusCode, Json<ApiMessage>)> {
+    let raw = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
+    st.admin.verify_bearer(raw).await.map_err(admin_err_response)
+}
+
+async fn admin_login(
+    State(st): State<AppState>,
+    Json(req): Json<AdminLoginReq>,
+) -> Result<Json<AdminLoginRes>, (StatusCode, Json<ApiMessage>)> {
+    let token = st
+        .admin
+        .login(&req.password)
+        .await
+        .map_err(admin_err_response)?;
+    Ok(Json(AdminLoginRes { token }))
+}
+
+async fn admin_logout(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiMessage>, (StatusCode, Json<ApiMessage>)> {
+    let token = require_admin(&st, &headers).await?;
+    st.admin.logout(&token).await;
+    Ok(Json(ApiMessage {
+        ok: true,
+        message: "Keluar dari sesi admin.".into(),
+    }))
+}
+
+async fn admin_overview(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<AdminOverviewRes>, (StatusCode, Json<ApiMessage>)> {
+    require_admin(&st, &headers).await?;
+    let rooms = st.manager.admin_rooms().await;
+    let active_rooms = rooms.iter().filter(|r| r.blocks_update).count();
+    let online_players = rooms.iter().map(|r| r.online_count).sum();
+    let maintenance_message = st.manager.maintenance_status().await;
+    Ok(Json(AdminOverviewRes {
+        version: st.version.clone(),
+        env_label: st.env_label.clone(),
+        uptime_secs: st.started_at.elapsed().as_secs(),
+        active_rooms,
+        total_rooms: rooms.len(),
+        online_players,
+        maintenance: maintenance_message.is_some(),
+        maintenance_message,
+        rooms,
+    }))
+}
+
+async fn admin_kick_player(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Json(req): Json<AdminKickReq>,
+) -> Result<Json<ApiMessage>, (StatusCode, Json<ApiMessage>)> {
+    require_admin(&st, &headers).await?;
+    match st.manager.admin_kick_player(&code, req.player_id).await {
+        Ok(name) => Ok(Json(ApiMessage {
+            ok: true,
+            message: format!("{name} dikeluarkan dari room {}.", code.to_uppercase()),
+        })),
+        Err(message) => Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiMessage { ok: false, message }),
+        )),
+    }
+}
+
+async fn admin_close_room(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Json(req): Json<AdminCloseReq>,
+) -> Result<Json<ApiMessage>, (StatusCode, Json<ApiMessage>)> {
+    require_admin(&st, &headers).await?;
+    match st.manager.admin_close_room(&code, req.reason).await {
+        Ok(notified) => Ok(Json(ApiMessage {
+            ok: true,
+            message: format!(
+                "Room {} ditutup ({notified} pemain terhubung diberi tahu).",
+                code.to_uppercase()
+            ),
+        })),
+        Err(message) => Err((
+            StatusCode::NOT_FOUND,
+            Json(ApiMessage { ok: false, message }),
+        )),
+    }
+}
+
+async fn admin_cleanup(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiMessage>, (StatusCode, Json<ApiMessage>)> {
+    require_admin(&st, &headers).await?;
+    let removed = st.manager.admin_cleanup_idle().await;
+    Ok(Json(ApiMessage {
+        ok: true,
+        message: if removed == 0 {
+            "Tidak ada room kosong atau selesai yang perlu dibersihkan.".into()
+        } else {
+            format!("{removed} room kosong/selesai berhasil dibersihkan.")
+        },
+    }))
+}
+
+async fn admin_maintenance(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<AdminMaintenanceReq>,
+) -> Result<Json<ApiMessage>, (StatusCode, Json<ApiMessage>)> {
+    require_admin(&st, &headers).await?;
+    let active = st.manager.set_maintenance(req.enabled, req.message).await;
+    Ok(Json(ApiMessage {
+        ok: true,
+        message: match active {
+            Some(msg) => format!("Mode maintenance aktif: {msg}"),
+            None => "Mode maintenance dimatikan. Pemain boleh membuat room lagi.".into(),
+        },
+    }))
+}
+
+async fn admin_broadcast(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<AdminBroadcastReq>,
+) -> Result<Json<ApiMessage>, (StatusCode, Json<ApiMessage>)> {
+    require_admin(&st, &headers).await?;
+    let trimmed = req.message.trim();
+    if trimmed.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiMessage {
+                ok: false,
+                message: "Pesan pengumuman tidak boleh kosong.".into(),
+            }),
+        ));
+    }
+    let count = st.manager.admin_broadcast(trimmed.to_string()).await;
+    Ok(Json(ApiMessage {
+        ok: true,
+        message: format!("Pengumuman dikirim ke {count} room."),
+    }))
 }
 
 async fn serve_board() -> Json<Vec<board::TileDef>> {
@@ -497,16 +795,24 @@ mod tests {
         }
     }
 
-    async fn spawn_server() -> SocketAddr {
+    async fn spawn_server_with_admin(admin_password: Option<&str>) -> SocketAddr {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_router(AppState {
             manager: RoomManager::default(),
+            admin: AdminAuth::new(admin_password.map(String::from)),
             port: addr.port(),
             lan_ip: None,
+            version: "test-v1".into(),
+            env_label: Some("preview".into()),
+            started_at: Instant::now(),
         });
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         addr
+    }
+
+    async fn spawn_server() -> SocketAddr {
+        spawn_server_with_admin(None).await
     }
 
     #[tokio::test]
@@ -559,8 +865,10 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         for (name, source) in [
             ("index.html", INDEX_HTML),
+            ("admin.html", ADMIN_HTML),
             ("styles.css", STYLES_CSS),
             ("app.js", APP_JS),
+            ("admin.js", ADMIN_JS),
             ("audio.js", AUDIO_JS),
             ("chart.js", CHART_JS),
             ("device.js", DEVICE_JS),
@@ -573,6 +881,8 @@ mod tests {
 
         let addr = spawn_server().await;
         for (path, kind) in [
+            ("/admin", "text/html"),
+            ("/admin.js", "application/javascript"),
             ("/audio.js", "application/javascript"),
             ("/chart.js", "application/javascript"),
             ("/device.js", "application/javascript"),
@@ -601,6 +911,109 @@ mod tests {
         for text in crate::room::REACTIONS {
             assert!(APP_JS.contains(&format!("'{text}'")), "{text} tidak ada di app.js");
         }
+    }
+
+    async fn http_json(
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> (u16, Value) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let payload = body.unwrap_or("");
+        let mut req = format!("{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n");
+        if let Some(tok) = token {
+            req.push_str(&format!("Authorization: Bearer {tok}\r\n"));
+        }
+        if body.is_some() {
+            req.push_str(&format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                payload.len()
+            ));
+        }
+        req.push_str("\r\n");
+        req.push_str(payload);
+        tcp.write_all(req.as_bytes()).await.unwrap();
+        let mut reply = Vec::new();
+        tcp.read_to_end(&mut reply).await.unwrap();
+        let text = String::from_utf8_lossy(&reply);
+        let (head, rest) = text.split_once("\r\n\r\n").unwrap();
+        let status: u16 = head
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let json: Value = serde_json::from_str(rest.trim()).unwrap_or(Value::Null);
+        (status, json)
+    }
+
+    #[tokio::test]
+    async fn admin_http_api_auth_overview_and_room_controls_work() {
+        let addr = spawn_server_with_admin(Some("kopi-sanger")).await;
+
+        // Tanpa token ditolak 401
+        let (st, _) = http_json(addr, "GET", "/api/admin/overview", None, None).await;
+        assert_eq!(st, 401);
+
+        // Login salah -> 401, login benar -> 200 + token
+        let (st, _) = http_json(
+            addr,
+            "POST",
+            "/api/admin/login",
+            None,
+            Some(r#"{"password":"salah"}"#),
+        )
+        .await;
+        assert_eq!(st, 401);
+
+        let (st, login) = http_json(
+            addr,
+            "POST",
+            "/api/admin/login",
+            None,
+            Some(r#"{"password":"kopi-sanger"}"#),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let token = login["token"].as_str().unwrap();
+
+        // Buat 1 room lewat WebSocket
+        let mut host = Client::connect(addr).await;
+        host.send(json!({"type": "create_room", "name": "Cut Nyak", "max_players": 4}))
+            .await;
+        let joined = host.wait_for("joined", |m| m["type"] == "joined").await;
+        let code = joined["room_code"].as_str().unwrap();
+
+        // Cek overview admin
+        let (st, ov) = http_json(addr, "GET", "/api/admin/overview", Some(token), None).await;
+        assert_eq!(st, 200);
+        assert_eq!(ov["active_rooms"], 1);
+        assert_eq!(ov["online_players"], 1);
+        assert_eq!(ov["rooms"][0]["code"], code);
+        assert_eq!(ov["env_label"], "preview");
+
+        // Tutup room dari admin -> klien menerima `removed` dan active_rooms menjadi 0
+        let (st, _) = http_json(
+            addr,
+            "POST",
+            &format!("/api/admin/rooms/{code}/close"),
+            Some(token),
+            Some(r#"{"reason":"Mau update"}"#),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let removed = host.wait_for("removed", |m| m["type"] == "removed").await;
+        assert_eq!(removed["message"], "Mau update");
+
+        let (st, ov2) = http_json(addr, "GET", "/api/admin/overview", Some(token), None).await;
+        assert_eq!(st, 200);
+        assert_eq!(ov2["active_rooms"], 0);
     }
 
     #[tokio::test]
