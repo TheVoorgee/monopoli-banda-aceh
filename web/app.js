@@ -105,8 +105,11 @@
     // Papan datar saat main supaya semua petak terbaca; pilihan 3D diingat per perangkat
     camera3D: localStorage.getItem("monopoli_camera") === "3d",
     cam: { rotX: 28, rotZ: -7, zoom: 0.96, panX: 0, panY: 0 },
-    soundOn: true,
     selectedTileId: null,
+    // Di HP: petak yang diketuk untuk dijelaskan di strip, berlaku sampai giliran berganti
+    stripTileId: null,
+    stripTurn: null,
+    openPlayerCard: null,
     activityOpen: false,
     activeActTab: "log",
     lastPopupSeq: 0,
@@ -119,125 +122,24 @@
     lastChatCount: 0,
     displayedPos: {},
     prevCash: {},
-    pendingCashFloats: [],
+    cashNotes: {},
     hoppingPlayer: null,
     diceAnimating: false,
     tradeTargetId: null,
-    collapsedPropPlayers: new Set(),
+    toggledPropPlayers: new Set(),
     auctionDraft: { key: "", valueK: 0 },
   };
 
   const $ = (id) => document.getElementById(id);
   const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+  const isShortLaptop = () => window.matchMedia("(min-width: 761px) and (max-height: 860px)").matches;
 
   function icon(name, size = 18) {
     return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${window.ICONS[name] || ""}</svg>`;
   }
 
-  // ---------- Online SFX Audio Assets (0ms AudioBuffer for CORS assets + Pre-warmed HTMLAudio Pool) ----------
-  const SFX_URLS = {
-    dice: "https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg",
-    step: "https://actions.google.com/sounds/v1/cartoon/pop.ogg",
-    card: "https://assets.mixkit.co/active_storage/sfx/2002/2002-preview.mp3",
-    gain: "https://assets.mixkit.co/active_storage/sfx/1999/1999-preview.mp3",
-    spend: "https://assets.mixkit.co/active_storage/sfx/1993/1993-preview.mp3",
-    loss: "https://assets.mixkit.co/active_storage/sfx/2042/2042-preview.mp3",
-    bonus: "https://assets.mixkit.co/active_storage/sfx/600/600-preview.mp3",
-    sabang: "https://actions.google.com/sounds/v1/transportation/ship_bell.ogg",
-    whistle: "https://assets.mixkit.co/active_storage/sfx/615/615-preview.mp3",
-    win: "https://assets.mixkit.co/active_storage/sfx/462/462-preview.mp3",
-  };
-
-  const SFX_VOLUMES = {
-    dice: 0.5,
-    step: 0.32,
-    card: 0.55,
-    gain: 0.45,
-    spend: 0.42,
-    loss: 0.42,
-    bonus: 0.5,
-    sabang: 0.5,
-    whistle: 0.48,
-    win: 0.55,
-  };
-
-  // Web Audio buffer cache for CORS-enabled online assets (dice, step, sabang) -> 0ms exact sync!
-  let sfxAudioCtx = null;
-  const sfxBuffers = {};
-  const sfxPool = {};
-
-  function getSfxCtx() {
-    try {
-      sfxAudioCtx = sfxAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      if (sfxAudioCtx.state === "suspended") sfxAudioCtx.resume().catch(() => {});
-      return sfxAudioCtx;
-    } catch {
-      return null;
-    }
-  }
-
-  function preloadOnlineSfx() {
-    Object.entries(SFX_URLS).forEach(([key, url]) => {
-      // Pre-warm a pool of 3 HTMLAudioElements for instant zero-clone playback
-      sfxPool[key] = [0, 1, 2].map(() => {
-        const a = new Audio(url);
-        a.preload = "auto";
-        a.volume = SFX_VOLUMES[key] ?? 0.45;
-        return a;
-      });
-      // For CORS-enabled Google Actions assets, also decode into AudioBuffer for 0ms step/bounce sync
-      if (url.includes("actions.google.com")) {
-        fetch(url)
-          .then((r) => (r.ok ? r.arrayBuffer() : null))
-          .then((buf) => {
-            if (!buf) return;
-            const ctx = getSfxCtx();
-            if (ctx) {
-              ctx.decodeAudioData(buf, (decoded) => {
-                sfxBuffers[key] = decoded;
-              }, () => {});
-            }
-          })
-          .catch(() => {});
-      }
-    });
-  }
-
-  const sfxPoolCursor = {};
-
-  function playSfx(name, rate = 1.0) {
-    if (!state.soundOn) return;
-    // Prefer decoded AudioBuffer for sample-accurate 0ms sync!
-    if (sfxBuffers[name]) {
-      const ctx = getSfxCtx();
-      if (ctx) {
-        try {
-          const src = ctx.createBufferSource();
-          const gain = ctx.createGain();
-          src.buffer = sfxBuffers[name];
-          src.playbackRate.value = rate;
-          gain.gain.value = SFX_VOLUMES[name] ?? 0.45;
-          src.connect(gain);
-          gain.connect(ctx.destination);
-          src.start(0);
-          return;
-        } catch (_) {}
-      }
-    }
-    const pool = sfxPool[name];
-    if (!pool || !pool.length) return;
-    try {
-      const idx = (sfxPoolCursor[name] || 0) % pool.length;
-      sfxPoolCursor[name] = idx + 1;
-      const clip = pool[idx];
-      clip.volume = SFX_VOLUMES[name] ?? 0.45;
-      clip.playbackRate = rate;
-      clip.currentTime = 0;
-      const p = clip.play();
-      if (p && typeof p.catch === "function") p.catch(() => {});
-    } catch (_) {}
-  }
-
+  // ---------- Suara ----------
+  const playSfx = (name, rate) => window.GameAudio.play(name, rate);
   const playDiceRattle = () => playSfx("dice", 1.0);
   const playStepTap = (stepIdx = 0) => playSfx("step", 0.96 + (stepIdx % 4) * 0.04);
   const playSabangHorn = () => playSfx("sabang", 1.0);
@@ -249,33 +151,26 @@
   const playWhistleSound = () => playSfx("whistle", 1.0);
   const playWinSound = () => playSfx("win", 1.0);
 
-  // ---------- Floating +Rp / -Rp Cash Delta Notifications ----------
-  function showCashDeltaPill(playerName, delta, isMe) {
-    const area = $("cashDeltaArea");
-    if (!area || !delta) return;
-    const positive = delta > 0;
-    const pill = document.createElement("div");
-    pill.className = `cash-delta-pill ${positive ? "plus" : "minus"}`;
-    pill.innerHTML = `
-      <span>${isMe ? "Kasmu" : esc(playerName)}</span>
-      <strong>${positive ? "+" : "-"}${formatRp(Math.abs(delta))}</strong>`;
-    area.appendChild(pill);
-    setTimeout(() => pill.remove(), 3000);
+  // ---------- Perubahan kas, tampil di baris pemainnya ----------
+  const CASH_NOTE_MS = 3200;
+
+  /** Disimpan di state, bukan ditempel ke DOM, karena daftar pemain digambar ulang tiap ada update. */
+  function noteCashChange(playerId, delta) {
+    const now = performance.now();
+    const prev = state.cashNotes[playerId];
+    const total = (prev && prev.until > now ? prev.delta : 0) + delta;
+    state.cashNotes[playerId] = { delta: total, until: now + CASH_NOTE_MS, fresh: true };
+    setTimeout(() => {
+      if (state.game) renderPlayersList(state.game);
+    }, CASH_NOTE_MS + 20);
   }
 
-  function flushCardCashFloats() {
-    if (!state.pendingCashFloats.length) return;
-    const batch = state.pendingCashFloats.splice(0);
-    batch.forEach(({ playerId, delta }) => {
-      const card = document.querySelector(`[data-player-card-id="${playerId}"]`);
-      if (!card) return;
-      const positive = delta > 0;
-      const badge = document.createElement("div");
-      badge.className = `card-cash-float ${positive ? "plus" : "minus"}`;
-      badge.textContent = `${positive ? "+" : "-"}${formatRp(Math.abs(delta))}`;
-      card.appendChild(badge);
-      setTimeout(() => badge.remove(), 2500);
-    });
+  function cashNoteHtml(playerId) {
+    const note = state.cashNotes[playerId];
+    if (!note || !note.delta || note.until <= performance.now()) return "";
+    const cls = `hud-p-delta ${note.delta > 0 ? "plus" : "minus"}${note.fresh ? " fresh" : ""}`;
+    note.fresh = false;
+    return `<div class="${cls}">${note.delta > 0 ? "+" : "-"}${formatRp(Math.abs(note.delta))}</div>`;
   }
 
   // ---------- Format Helpers (Ringkas pakai simbol 'k', contoh: 100k, 1.500k, 15.000k) ----------
@@ -321,16 +216,22 @@
         <div>${esc(pname)} ${fee}</div>
         <div class="parkir-quip">“${esc(ambush.quip)}”</div>
       </div>`;
-    $("toastArea").appendChild(el);
-    setTimeout(() => el.remove(), 5800);
+    showToast(el, 5800);
   }
 
   function toast(msg, isError = false) {
     const el = document.createElement("div");
     el.className = "toast" + (isError ? " error" : "");
     el.textContent = msg;
-    $("toastArea").appendChild(el);
-    setTimeout(() => el.remove(), 4000);
+    showToast(el, 4000);
+  }
+
+  function showToast(el, ms) {
+    const area = $("toastArea");
+    // Saat main pesan tampil di bilah atas yang hanya muat satu, supaya papan tidak pernah tertutup
+    if (state.game && state.game.phase.phase !== "lobby") area.replaceChildren(el);
+    else area.appendChild(el);
+    setTimeout(() => el.remove(), ms);
   }
 
   function calcNetWorth(g, p) {
@@ -919,7 +820,7 @@
       state.game.players.forEach((p) => {
         const oldCash = state.prevCash[p.id];
         if (isNowPlaying && oldCash !== undefined && p.cash !== oldCash) {
-          cashEvents.push({ playerId: p.id, name: p.name, delta: p.cash - oldCash });
+          cashEvents.push({ playerId: p.id, delta: p.cash - oldCash });
         }
         state.prevCash[p.id] = p.cash;
       });
@@ -928,13 +829,12 @@
         if (!cashEvents.length) return;
         let anyGain = false;
         let anySpend = false;
-        cashEvents.forEach(({ playerId, name, delta }) => {
-          state.pendingCashFloats.push({ playerId, delta });
-          showCashDeltaPill(name, delta, playerId === state.playerId);
+        cashEvents.forEach(({ playerId, delta }) => {
+          noteCashChange(playerId, delta);
           if (delta > 0) anyGain = true;
           else anySpend = true;
         });
-        flushCardCashFloats();
+        renderPlayersList(state.game);
         if (anyGain) playGainSound();
         else if (anySpend) playCoinSound();
       };
@@ -985,7 +885,7 @@
         triggerArrivalEffects();
       }
 
-      if (state.chat.length > state.lastChatCount && (!state.activityOpen || state.activeActTab !== "chat")) {
+      if (state.chat.length > state.lastChatCount && (!activityVisible() || state.activeActTab !== "chat")) {
         $("chatDot").classList.remove("hidden");
       }
       state.lastChatCount = state.chat.length;
@@ -1046,8 +946,14 @@
     $("actionDock").classList.toggle("hidden", !isPlaying);
     $("btnOpenTrade").classList.toggle("hidden", !isPlaying);
 
+    if (state.stripTurn !== state.game?.turn_number) {
+      state.stripTurn = state.game?.turn_number;
+      state.stripTileId = null;
+    }
+
     applyCameraTransform();
     renderBoard();
+    syncActivityPanel();
 
     if (inRoom && !isPlaying) {
       renderLobby();
@@ -1117,6 +1023,32 @@
     if (p.is_bot || confirm(question)) sendAction({ type: "kick_player", player_id: pid });
   }
 
+  // Bangunan berbentuk Rumoh Aceh: atap segitiga dan badan di atas tiang
+  const HOUSE_PIP = `<svg class="house-pip" viewBox="0 0 12 12" aria-hidden="true"><path class="posts" d="M2.8 8v3.6M6 8v3.6M9.2 8v3.6"/><path class="wall" d="M1.8 5.6h8.4v2.8H1.8Z"/><path class="roof" d="M6 .6 11.5 5.8H.5Z"/></svg>`;
+  const HOTEL_PIP = `<svg class="hotel-pip" viewBox="0 0 24 12" aria-hidden="true"><path class="posts" d="M3.6 8v3.6M7.8 8v3.6M12 8v3.6M16.2 8v3.6M20.4 8v3.6"/><path class="wall" d="M2.4 5.6h19.2v2.8H2.4Z"/><path class="roof" d="M4.6.6h14.8l4 5.2H.6Z"/></svg>`;
+
+  const ownerSeal = (p) => `<span class="owner-seal" style="--c:${p.color}">${chessSvg(p.token_id, 18)}</span>`;
+
+  /** Bidak berjajar satu baris; makin ramai makin rapat supaya tetap di dalam petaknya. Satuan cqw. */
+  function pawnStack(g, standing, side, owned) {
+    const isCorner = side.startsWith("corner");
+    const isSide = side === "side-left" || side === "side-right";
+    const phone = isPhone();
+    const size = isCorner ? (phone ? 5.4 : 4.2) : phone ? 4.8 : isSide ? 3 : 3.2;
+    const room = (isCorner ? 10.6 : isSide ? 8.8 : 7.8) - (owned && !phone ? 3.2 : 0);
+    const step = standing.length > 1 ? Math.min(size * 0.82, (room - size) / (standing.length - 1)) : size;
+    const ordered = [...standing].sort((a, b) => (a.id === g.current_turn) - (b.id === g.current_turn));
+    return `<div class="pawns-layer${standing.length > 1 ? " many" : ""}" style="--pawn:${size}cqw;--tuck:${(step - size).toFixed(2)}cqw">${ordered
+      .map(
+        (p) => `
+        <div class="pawn-3d${p.id === g.current_turn ? " current-turn-pawn" : ""}${state.hoppingPlayer === p.id ? " hopping" : ""}" style="--pawn-color:${p.color}" title="${esc(p.name)}">
+          <div class="pawn-shadow"></div>
+          <div class="pawn-base"><div class="pawn-figure">${chessSvg(p.token_id, 18)}</div></div>
+        </div>`
+      )
+      .join("")}</div>`;
+  }
+
   function renderBoard() {
     const board = state.game?.board || state.previewBoard;
     if (!board) return;
@@ -1168,7 +1100,7 @@
       if (st.mortgaged) el.classList.add("mortgaged");
       if (st.broken_road_turns > 0) el.classList.add("tile-broken");
       if (tile.id === activePlayerPos) el.classList.add("active-tile");
-      if (tile.id === state.selectedTileId) el.classList.add("selected-tile");
+      if (tile.id === state.selectedTileId || tile.id === state.stripTileId) el.classList.add("selected-tile");
       el.style.gridColumn = String(pos.col);
       el.style.gridRow = String(pos.row);
       el.title = tile.name;
@@ -1180,11 +1112,24 @@
         sabang: ["Sabang", "Tiket 1.000k", "sabang"],
       }[tile.kind];
 
+      const owner = g && st.owner !== null && st.owner !== undefined ? g.players[st.owner] : null;
+      if (owner) el.title = `${tile.name}, milik ${owner.name}`;
+      const standing =
+        g && g.phase.phase !== "lobby"
+          ? g.players.filter((p) => !p.bankrupt && (state.displayedPos[p.id] ?? p.position) === tile.id)
+          : [];
+      // Cap pemilik, ikon, dan bidak berbagi baris tengah, jadi nama dan harga tidak pernah tertutup
+      const middle = `
+        <div class="tile-mid">
+          ${owner ? ownerSeal(owner) : ""}
+          ${standing.length ? pawnStack(g, standing, pos.side, Boolean(owner)) : `<div class="tile-art">${tileArtSvg(corner ? corner[2] : tile.art)}</div>`}
+        </div>`;
+
       if (corner) {
         el.innerHTML = `
           <div class="corner-body">
             <div class="tile-name">${corner[0]}</div>
-            <div class="tile-art">${tileArtSvg(corner[2])}</div>
+            ${middle}
             <div class="tile-price">${corner[1]}</div>
           </div>`;
       } else {
@@ -1192,8 +1137,8 @@
         if (tile.kind === "property") {
           const buildings =
             st.houses === 5
-              ? `<span class="hotel-pip" title="Hotel"></span>`
-              : `<span class="house-pip" title="Rumah"></span>`.repeat(st.houses || 0);
+              ? HOTEL_PIP
+              : HOUSE_PIP.repeat(st.houses || 0);
           bandHtml = `<div class="color-band" style="background:${GROUP_COLORS[tile.group] || "#888"}">${buildings}</div>`;
         }
         const price =
@@ -1207,17 +1152,9 @@
           ${bandHtml}
           <div class="tile-inner">
             <div class="tile-name${longWord ? " long" : ""}">${esc(tile.name)}</div>
-            <div class="tile-art">${tileArtSvg(tile.art)}</div>
+            ${middle}
             <div class="tile-price">${st.mortgaged ? "Digadai" : price}</div>
           </div>`;
-      }
-
-      if (g && st.owner !== null && st.owner !== undefined) {
-        const mark = document.createElement("div");
-        mark.className = "owner-strip";
-        mark.style.background = g.players[st.owner]?.color || "#333";
-        el.title = `${tile.name}, milik ${g.players[st.owner]?.name || ""}`;
-        el.appendChild(mark);
       }
 
       if (st.double_rent_turns > 0 || st.broken_road_turns > 0) {
@@ -1229,38 +1166,73 @@
         el.appendChild(tag);
       }
 
-      if (g && g.phase.phase !== "lobby") {
-        const standing = g.players.filter(
-          (p) => !p.bankrupt && (state.displayedPos[p.id] ?? p.position) === tile.id
-        );
-        if (standing.length > 0) {
-          const pawns = document.createElement("div");
-          pawns.className = `pawns-layer${standing.length > 2 ? " crowded" : ""}`;
-          standing.forEach((p) => {
-            const pawn = document.createElement("div");
-            pawn.className =
-              "pawn-3d" +
-              (p.id === g.current_turn ? " current-turn-pawn" : "") +
-              (state.hoppingPlayer === p.id ? " hopping" : "");
-            pawn.style.setProperty("--pawn-color", p.color);
-            pawn.title = p.name;
-            pawn.innerHTML = `
-              <div class="pawn-shadow"></div>
-              <div class="pawn-base"><div class="pawn-figure">${chessSvg(p.token_id, 18)}</div></div>`;
-            pawns.appendChild(pawn);
-          });
-          el.appendChild(pawns);
-        }
-      }
-
       el.addEventListener("click", (e) => {
         if (suppressNextTileClick) return;
         e.stopPropagation();
-        if (state.selectedTileId === tile.id) closePropertyDrawer();
+        // Di HP kartu hak milik menutupi papan, jadi ketukan pertama cukup mengisi strip info
+        if (isPhone() && g && g.phase.phase !== "lobby" && state.stripTileId !== tile.id) {
+          state.stripTileId = tile.id;
+          renderBoard();
+        } else if (state.selectedTileId === tile.id) closePropertyDrawer();
         else openPropertyDrawer(tile.id);
       });
       container.appendChild(el);
     });
+    // Strip mengikuti bidak yang melangkah petak demi petak
+    renderTileStrip();
+  }
+
+  /** Sewa yang berlaku sekarang, mengikuti calculate_rent di server. */
+  function currentRentText(g, tile) {
+    const st = g.tile_states[tile.id];
+    const owner = g.players[st.owner];
+    if (st.broken_road_turns > 0 || owner.mati_lampu_turns > 0) return "bebas sewa";
+    const active = (ids) => ids.filter((id) => g.tile_states[id].owner === owner.id && !g.tile_states[id].mortgaged).length;
+    if (tile.kind === "utility") return `sewa ${active([12, 28]) >= 2 ? "100k" : "40k"} × dadu`;
+    let rent;
+    if (tile.kind === "transport") rent = [0, 250_000, 500_000, 1_000_000, 2_000_000][active([5, 15, 25, 35])];
+    else if (st.houses > 0) rent = tile.rents[st.houses];
+    else rent = tile.rents[0] * (GROUP_TILES[tile.group].every((id) => g.tile_states[id].owner === owner.id) ? 2 : 1);
+    return `sewa ${formatRp(st.double_rent_turns > 0 ? rent * 2 : rent)}`;
+  }
+
+  function renderTileStrip() {
+    const g = state.game;
+    const strip = $("tileStrip");
+    const show = Boolean(g && g.phase.phase !== "lobby" && isPhone());
+    strip.classList.toggle("hidden", !show);
+    if (!show) return;
+    const cur = g.players[g.current_turn];
+    const tile = g.board[state.stripTileId ?? state.displayedPos[cur.id] ?? cur.position];
+    const st = g.tile_states[tile.id];
+    const owner = st.owner === null || st.owner === undefined ? null : g.players[st.owner];
+    const plain = {
+      start: "Terima 2.000k tiap lewat",
+      jail: "Hanya lewat",
+      bonus: `Isi pot ${formatRp(g.bonus_pot)}`,
+      sabang: `Tiket kapal ${formatRp(tile.ferry_ticket)}`,
+      tax: `Bayar ${formatRp(tile.amount)}`,
+    };
+    const info = !tile.price
+      ? plain[tile.kind] || "Ambil satu kartu"
+      : owner
+        ? `${owner.id === state.playerId ? "Milikmu" : `Milik ${esc(owner.name)}`}, ${st.mortgaged ? "digadai" : currentRentText(g, tile)}`
+        : `Harga ${formatRp(tile.price)}, belum ada pemilik`;
+    strip.dataset.tile = tile.id;
+    strip.innerHTML = `
+      <span class="dock-swatch" style="background:${tile.price ? tileColorDot(tile) : "#1d5a44"}"></span>
+      <span class="strip-main"><strong>${esc(tile.name)}</strong><span>${info}</span></span>
+      ${owner ? avatar(owner, 28) : ""}
+      ${icon("chevron-right", 18)}`;
+  }
+
+  // Di laptop riwayat dan obrolan selalu terbuka di bawah daftar pemain; di HP dibuka lewat tombolnya
+  const activityVisible = () => !isPhone() || state.activityOpen;
+
+  function syncActivityPanel() {
+    $("activityExpanded").classList.toggle("hidden", !activityVisible());
+    $("activityChevron").innerHTML = icon(state.activityOpen ? "chevron-down" : "chevron-up", 16);
+    if (activityVisible() && state.activeActTab === "chat") $("chatDot").classList.add("hidden");
   }
 
   function avatar(p, size) {
@@ -1295,7 +1267,8 @@
   function renderPlayerPropertyList(g, p) {
     const owned = g.board.filter((t) => g.tile_states[t.id].owner === p.id);
     if (owned.length === 0) return "";
-    const isOpen = !state.collapsedPropPlayers.has(p.id);
+    // Di laptop pendek daftarnya tertutup dulu supaya lebih banyak pemain terlihat
+    const isOpen = state.toggledPropPlayers.has(p.id) === isShortLaptop();
     const chips = isOpen
       ? `<div class="prop-chip-list">${owned
           .map((tile) => {
@@ -1344,6 +1317,99 @@
     return list;
   }
 
+  function renderPlayersList(g) {
+    const ph = g.phase;
+    const phone = isPhone();
+    const card = (p, asSheet) => {
+      const cls = ["hud-player-card"];
+      if (p.id === g.current_turn && !p.bankrupt) cls.push("active-turn");
+      if (p.bankrupt) cls.push("bankrupt");
+      if (asSheet) cls.push("open");
+      const flags = phone
+        ? [[p.in_jail, "lock", "Di Penjara"], [!p.connected && !p.is_bot, "wifi-off", "Terputus"], [p.autopilot, "bot", "Otomatis"]]
+            .filter(([on]) => on)
+            .map(([, name, label]) => `<span class="hud-p-flag" title="${label}">${icon(name, 14)}</span>`)
+            .join("")
+        : "";
+
+      const buttons = [];
+      if (p.id !== state.playerId && !p.bankrupt && ph.phase !== "finished") {
+        const canModerate = state.playerId === g.host_id && !p.is_bot;
+        if (canModerate && !p.autopilot) {
+          buttons.push(`<button class="icon-btn" data-afk="${p.id}" title="Jalankan giliran ${esc(p.name)} otomatis" aria-label="Jalankan giliran ${esc(p.name)} otomatis">${icon("bot", 16)}</button>`);
+        }
+        if (canModerate) {
+          buttons.push(`<button class="icon-btn" data-kick="${p.id}" title="Keluarkan ${esc(p.name)}" aria-label="Keluarkan ${esc(p.name)}">${icon("x", 16)}</button>`);
+        }
+        buttons.push(`<button class="icon-btn" data-quick-trade="${p.id}" title="Trade dengan ${esc(p.name)}" aria-label="Trade dengan ${esc(p.name)}">${icon("arrow-left-right", 16)}</button>`);
+      }
+
+      const where = [g.board[p.position]?.name || "", ...playerBadges(p)];
+      return `
+        <div class="${cls.join(" ")}" data-player-card-id="${p.id}">
+          <div class="hud-p-top"${phone ? ` role="button" tabindex="0" aria-expanded="${state.openPlayerCard === p.id}" data-open-card="${p.id}"` : ""}>
+            ${avatar(p, 36)}
+            <div class="hud-p-main">
+              <div class="hud-p-name-row">
+                <span class="hud-p-name">${esc(p.name)}</span>
+                ${p.id === state.playerId ? `<span class="you-tag">Kamu</span>` : p.is_bot ? `<span class="you-tag">Bot</span>` : ""}
+                ${flags}
+              </div>
+              <div class="hud-p-sub">${esc(where.join(", "))}</div>
+            </div>
+            <div class="hud-p-money" title="Kekayaan bersih ${formatRp(calcNetWorth(g, p))}">
+              <div class="hud-p-cash">${formatRp(p.cash)}</div>
+              ${cashNoteHtml(p.id) || `<div class="hud-p-net">Total ${formatRp(calcNetWorth(g, p))}</div>`}
+            </div>
+          </div>
+          <div class="hud-p-foot">
+            <div class="deed-tracker">${deedTracker(g, p)}</div>
+            <div class="hud-p-actions">${buttons.join("")}</div>
+          </div>
+          ${renderPlayerPropertyList(g, p)}
+        </div>`;
+    };
+    // Di HP selnya ringkas; rincian pemain yang diketuk turun sebagai lembar di atas papan
+    const opened = phone ? g.players[state.openPlayerCard] : null;
+    $("playersList").dataset.count = g.players.length;
+    $("playersList").innerHTML =
+      g.players.map((p) => card(p, false)).join("") + (opened ? card(opened, true) : "");
+
+    $("playersList").querySelectorAll("[data-toggle-props]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = Number(btn.dataset.toggleProps);
+        if (state.toggledPropPlayers.has(pid)) state.toggledPropPlayers.delete(pid);
+        else state.toggledPropPlayers.add(pid);
+        renderPlayersList(g);
+      });
+    });
+    $("playersList").querySelectorAll("[data-inspect-tile]").forEach((el) => {
+      el.addEventListener("click", () => openPropertyDrawer(Number(el.dataset.inspectTile)));
+    });
+    $("playersList").querySelectorAll("[data-open-card]").forEach((el) => {
+      const toggle = () => {
+        const pid = Number(el.dataset.openCard);
+        state.openPlayerCard = state.openPlayerCard === pid ? null : pid;
+        renderPlayersList(g);
+      };
+      el.addEventListener("click", toggle);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") toggle();
+      });
+    });
+    $("playersList").querySelectorAll("[data-quick-trade]").forEach((btn) => {
+      btn.addEventListener("click", () => openTradeModal(Number(btn.dataset.quickTrade)));
+    });
+    $("playersList").querySelectorAll("[data-kick]").forEach((btn) => {
+      btn.addEventListener("click", () => kickPlayer(Number(btn.dataset.kick)));
+    });
+    $("playersList").querySelectorAll("[data-afk]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        sendAction({ type: "set_autopilot", player_id: Number(btn.dataset.afk), enabled: true })
+      );
+    });
+  }
+
   // ---------- Gameplay Floating HUD ----------
   function renderGameplayHud() {
     const g = state.game;
@@ -1386,72 +1452,7 @@
     renderTurnClock();
     $("actionDock").classList.toggle("my-turn", isMyTurn && ph.phase !== "finished");
 
-    $("playersList").innerHTML = g.players
-      .map((p) => {
-        const cls = ["hud-player-card"];
-        if (p.id === g.current_turn && !p.bankrupt) cls.push("active-turn");
-        if (p.bankrupt) cls.push("bankrupt");
-
-        const buttons = [];
-        if (p.id !== state.playerId && !p.bankrupt && ph.phase !== "finished") {
-          const canModerate = state.playerId === g.host_id && !p.is_bot;
-          if (canModerate && !p.autopilot) {
-            buttons.push(`<button class="icon-btn" data-afk="${p.id}" title="Jalankan giliran ${esc(p.name)} otomatis" aria-label="Jalankan giliran ${esc(p.name)} otomatis">${icon("bot", 16)}</button>`);
-          }
-          if (canModerate) {
-            buttons.push(`<button class="icon-btn" data-kick="${p.id}" title="Keluarkan ${esc(p.name)}" aria-label="Keluarkan ${esc(p.name)}">${icon("x", 16)}</button>`);
-          }
-          buttons.push(`<button class="icon-btn" data-quick-trade="${p.id}" title="Trade dengan ${esc(p.name)}" aria-label="Trade dengan ${esc(p.name)}">${icon("arrow-left-right", 16)}</button>`);
-        }
-
-        const where = [g.board[p.position]?.name || "", ...playerBadges(p)];
-        return `
-          <div class="${cls.join(" ")}" data-player-card-id="${p.id}">
-            <div class="hud-p-top">
-              ${avatar(p, 36)}
-              <div class="hud-p-main">
-                <div class="hud-p-name-row">
-                  <span class="hud-p-name">${esc(p.name)}</span>
-                  ${p.id === state.playerId ? `<span class="you-tag">Kamu</span>` : p.is_bot ? `<span class="you-tag">Bot</span>` : ""}
-                </div>
-                <div class="hud-p-sub" title="${esc(where.join(", "))}">${esc(where.join(", "))}</div>
-              </div>
-              <div class="hud-p-money" title="Kekayaan bersih ${formatRp(calcNetWorth(g, p))}">
-                <div class="hud-p-cash">${formatRp(p.cash)}</div>
-                <div class="hud-p-net">Total ${formatRp(calcNetWorth(g, p))}</div>
-              </div>
-            </div>
-            <div class="hud-p-foot">
-              <div class="deed-tracker">${deedTracker(g, p)}</div>
-              <div class="hud-p-actions">${buttons.join("")}</div>
-            </div>
-            ${renderPlayerPropertyList(g, p)}
-          </div>`;
-      })
-      .join("");
-
-    $("playersList").querySelectorAll("[data-toggle-props]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const pid = Number(btn.dataset.toggleProps);
-        if (state.collapsedPropPlayers.has(pid)) state.collapsedPropPlayers.delete(pid);
-        else state.collapsedPropPlayers.add(pid);
-        renderGameplayHud();
-      });
-    });
-    $("playersList").querySelectorAll("[data-inspect-tile]").forEach((el) => {
-      el.addEventListener("click", () => openPropertyDrawer(Number(el.dataset.inspectTile)));
-    });
-    $("playersList").querySelectorAll("[data-quick-trade]").forEach((btn) => {
-      btn.addEventListener("click", () => openTradeModal(Number(btn.dataset.quickTrade)));
-    });
-    $("playersList").querySelectorAll("[data-kick]").forEach((btn) => {
-      btn.addEventListener("click", () => kickPlayer(Number(btn.dataset.kick)));
-    });
-    $("playersList").querySelectorAll("[data-afk]").forEach((btn) => {
-      btn.addEventListener("click", () =>
-        sendAction({ type: "set_autopilot", player_id: Number(btn.dataset.afk), enabled: true })
-      );
-    });
+    renderPlayersList(g);
 
     // Tawaran trade yang masih menunggu jawaban
     const isHuman = (pid) => !g.players[pid]?.is_bot;
@@ -1499,7 +1500,6 @@
 
     renderActionDock();
     renderCardChoiceModal();
-    flushCardCashFloats();
   }
 
   function renderCardChoiceModal() {
@@ -2167,13 +2167,14 @@
     state.diceAnimating = false;
     state.displayedPos = {};
     state.prevCash = {};
-    state.pendingCashFloats = [];
+    state.cashNotes = {};
+    state.openPlayerCard = null;
     state.lastPopupSeq = 0;
     state.lastParkingSeq = 0;
     state.lastDiceSeq = 0;
     state.lastPlacedDiceSeq = -1;
     state.lastMoveSeq = 0;
-    state.collapsedPropPlayers.clear();
+    state.toggledPropPlayers.clear();
     state.auctionDraft = { key: "", valueK: 0 };
     document.title = PAGE_TITLE;
   }
@@ -2223,7 +2224,7 @@
       if (e.target.closest("input:not([type=radio]), textarea, select")) return;
       if (e.key === "Escape") {
         closePropertyDrawer();
-        ["startModal", "tradeModal", "eventModal", "rulesModal", "leaderboardModal"].forEach(closeModal);
+        ["startModal", "tradeModal", "eventModal", "rulesModal", "leaderboardModal", "soundModal"].forEach(closeModal);
         return;
       }
       if (!state.game || state.game.phase.phase === "lobby") return;
@@ -2258,7 +2259,6 @@
     document.querySelectorAll("[data-icon]").forEach((el) => {
       el.outerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 18);
     });
-    preloadOnlineSfx();
     $("landingAvatar").innerHTML = chessSvg("king", 22);
     setupCodeBoxes();
     setupInteractiveCamera();
@@ -2358,12 +2358,29 @@
       resetCamera(Boolean(state.game && state.game.phase.phase !== "lobby"));
     });
 
-    $("btnSoundToggle").addEventListener("click", () => {
-      state.soundOn = !state.soundOn;
-      $("btnSoundToggle").classList.toggle("active", state.soundOn);
-      $("soundIconOn").classList.toggle("hidden", !state.soundOn);
-      $("soundIconOff").classList.toggle("hidden", state.soundOn);
+    const syncSoundButton = () => {
+      const { sfxOn, musicOn } = window.GameAudio;
+      const audible = sfxOn || musicOn;
+      $("btnSoundToggle").classList.toggle("active", audible);
+      $("soundIconOn").classList.toggle("hidden", !audible);
+      $("soundIconOff").classList.toggle("hidden", audible);
+      $("sfxSwitch").checked = sfxOn;
+      $("musicSwitch").checked = musicOn;
+    };
+    syncSoundButton();
+    $("btnSoundToggle").addEventListener("click", () => $("soundModal").classList.remove("hidden"));
+    $("sfxSwitch").addEventListener("change", (e) => {
+      window.GameAudio.setSfx(e.target.checked);
+      syncSoundButton();
     });
+    $("musicSwitch").addEventListener("change", (e) => {
+      window.GameAudio.setMusic(e.target.checked);
+      syncSoundButton();
+    });
+
+    $("tileStrip").addEventListener("click", () => openPropertyDrawer(Number($("tileStrip").dataset.tile)));
+    // Putar layar atau ubah ukuran jendela: susunan HP dan laptop digambar berbeda
+    window.matchMedia("(max-width: 760px)").addEventListener("change", renderAll);
 
     $("btnAutopilot").addEventListener("click", () => {
       const me = state.game?.players[state.playerId];
@@ -2388,14 +2405,9 @@
       });
     });
 
-    // Bottom-left activity drawer toggle
     $("activityToggleBtn").addEventListener("click", () => {
       state.activityOpen = !state.activityOpen;
-      $("activityExpanded").classList.toggle("hidden", !state.activityOpen);
-      $("activityChevron").innerHTML = icon(state.activityOpen ? "chevron-down" : "chevron-up", 16);
-      if (state.activityOpen && state.activeActTab === "chat") {
-        $("chatDot").classList.add("hidden");
-      }
+      syncActivityPanel();
     });
 
     document.querySelectorAll(".act-tab").forEach((btn) => {
