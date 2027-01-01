@@ -44,6 +44,8 @@ pub const REACTIONS: [&str; 8] = [
     "Mantap",
 ];
 const REACTION_COOLDOWN: Duration = Duration::from_secs(2);
+/// Jeda minimal antar pesan obrolan dari pemain atau penonton yang sama.
+const CHAT_COOLDOWN: Duration = Duration::from_millis(1200);
 /// Warna nama penonton di obrolan, sengaja tidak mirip warna pemain mana pun.
 const SPECTATOR_COLOR: &str = "#a8a29e";
 
@@ -239,6 +241,7 @@ struct Spectator {
     client: Option<(Uuid, ClientTx)>,
     left_at: Option<Instant>,
     last_reaction: Option<Instant>,
+    last_chat: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -297,6 +300,7 @@ pub struct Room {
     /// Berapa kali berturut-turut pemain kehabisan waktu
     timeouts: HashMap<usize, u8>,
     last_reaction: HashMap<usize, Instant>,
+    last_chat: HashMap<usize, Instant>,
     spectators: Vec<Spectator>,
     next_spectator_id: u32,
     /// Ada perubahan yang belum ditulis ke disk
@@ -331,6 +335,7 @@ impl Room {
             timer: None,
             timeouts: HashMap::new(),
             last_reaction: HashMap::new(),
+            last_chat: HashMap::new(),
             spectators: Vec::new(),
             next_spectator_id: 1,
             unsaved: true,
@@ -392,6 +397,7 @@ impl Room {
             timer: None,
             timeouts: HashMap::new(),
             last_reaction: HashMap::new(),
+            last_chat: HashMap::new(),
             spectators: saved
                 .spectators
                 .into_iter()
@@ -402,6 +408,7 @@ impl Room {
                     client: None,
                     left_at: Some(now),
                     last_reaction: None,
+                    last_chat: None,
                 })
                 .collect(),
             next_spectator_id: saved.next_spectator_id,
@@ -463,6 +470,7 @@ impl Room {
             client: None,
             left_at: None,
             last_reaction: None,
+            last_chat: None,
         });
         Ok(Member::Spectator(id))
     }
@@ -572,6 +580,11 @@ impl Room {
         self.disconnected_at = std::mem::take(&mut self.disconnected_at)
             .into_iter()
             .map(|(pid, since)| (shift(pid), since))
+            .collect();
+        self.last_chat.remove(&player_id);
+        self.last_chat = std::mem::take(&mut self.last_chat)
+            .into_iter()
+            .map(|(pid, at)| (shift(pid), at))
             .collect();
 
         for (token, pid) in &self.tokens {
@@ -974,21 +987,30 @@ impl Room {
         }
     }
 
-    pub fn add_chat(&mut self, member: Member, text: String) {
+    pub fn add_chat(&mut self, member: Member, text: String, now: Instant) -> Result<(), String> {
         let trimmed = text.trim();
         if trimmed.is_empty() {
-            return;
+            return Ok(());
+        }
+        let last = match member {
+            Member::Player(pid) => self.last_chat.get(&pid).copied(),
+            Member::Spectator(id) => self.spectator_mut(id).and_then(|s| s.last_chat),
+        };
+        if last.is_some_and(|at| now.duration_since(at) < CHAT_COOLDOWN) {
+            return Err("Terlalu cepat mengirim pesan. Tunggu sebentar.".into());
         }
         let clean: String = trimmed.chars().take(180).collect();
         let (sender, color) = match member {
             Member::Player(pid) => {
+                self.last_chat.insert(pid, now);
                 let p = &self.game.players[pid];
                 (p.name.clone(), p.color.clone())
             }
             Member::Spectator(id) => {
                 let Some(s) = self.spectator_mut(id) else {
-                    return;
+                    return Ok(());
                 };
+                s.last_chat = Some(now);
                 (format!("{} (penonton)", s.name), SPECTATOR_COLOR.into())
             }
         };
@@ -1004,6 +1026,7 @@ impl Room {
             let drain = self.chat.len() - 60;
             self.chat.drain(0..drain);
         }
+        Ok(())
     }
 
     /// Meneruskan reaksi ke semua orang di room. Yang dikirim terlalu rapat atau di luar daftar diabaikan
@@ -1663,7 +1686,8 @@ mod tests {
         let (mut room, seats) = room_with(1);
         let bot = room.game.add_player("Bot".into(), true).unwrap();
         room.start(0, None, Some(60)).unwrap();
-        room.add_chat(Member::Player(1), "sebentar ya".into());
+        room.add_chat(Member::Player(1), "sebentar ya".into(), Instant::now())
+            .unwrap();
         room.game.current_turn = bot;
 
         let now = Instant::now();
@@ -1730,6 +1754,48 @@ mod tests {
     }
 
     #[test]
+    fn chat_messages_are_rate_limited_for_players_and_spectators() {
+        let (mut room, _) = room_with(1);
+        room.start(0, None, None).unwrap();
+        let (sid, _) = watch(&mut room, "Cut").unwrap();
+        let now = Instant::now();
+
+        assert!(room.add_chat(Member::Player(0), "   ".into(), now).is_ok());
+        assert!(room.chat.is_empty());
+
+        room.add_chat(Member::Player(0), "halo".into(), now).unwrap();
+        assert!(room
+            .add_chat(
+                Member::Player(0),
+                "spam".into(),
+                now + Duration::from_millis(400),
+            )
+            .is_err());
+        assert_eq!(room.chat.len(), 1);
+        room.add_chat(Member::Player(0), "lanjut".into(), now + CHAT_COOLDOWN)
+            .unwrap();
+        assert_eq!(room.chat.len(), 2);
+
+        room.add_chat(Member::Spectator(sid), "semangat".into(), now)
+            .unwrap();
+        assert!(room
+            .add_chat(
+                Member::Spectator(sid),
+                "spam".into(),
+                now + Duration::from_millis(400),
+            )
+            .is_err());
+        assert_eq!(room.chat.len(), 3);
+        room.add_chat(
+            Member::Spectator(sid),
+            "oke".into(),
+            now + CHAT_COOLDOWN,
+        )
+        .unwrap();
+        assert_eq!(room.chat.len(), 4);
+    }
+
+    #[test]
     fn spectators_watch_and_talk_but_hold_no_seat() {
         let (mut room, mut seats) = room_with(1);
         room.start(0, None, None).unwrap();
@@ -1739,7 +1805,8 @@ mod tests {
         assert!(state.contains(r#""spectators":[{"id":1,"name":"Cut","connected":true}]"#));
         assert!(!state.contains(&seats[0].token), "token orang lain tidak bocor");
 
-        room.add_chat(Member::Spectator(id), "semangat".into());
+        room.add_chat(Member::Spectator(id), "semangat".into(), Instant::now())
+            .unwrap();
         assert_eq!(room.chat[0].sender, "Cut (penonton)");
         while seats[0].rx.try_recv().is_ok() {}
         let now = Instant::now();

@@ -7,14 +7,16 @@ mod room;
 mod store;
 mod story;
 
+use std::collections::VecDeque;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{Html, IntoResponse, Json};
+use axum::extract::{Path, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use futures_util::{SinkExt, StreamExt};
@@ -52,6 +54,122 @@ const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024;
 const PING_INTERVAL: Duration = Duration::from_secs(20);
 /// Tanpa kabar selama ini berarti koneksi sudah mati (misal Wi-Fi HP putus tanpa close frame).
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(50);
+/// Batas pesan WebSocket per koneksi dalam satu jendela waktu untuk menahan banjir pesan.
+const WS_MSG_LIMIT: usize = 30;
+const WS_MSG_WINDOW: Duration = Duration::from_secs(10);
+const WS_MAX_CONSECUTIVE_DROPS: u32 = 20;
+/// Batas pembuatan room baru per koneksi agar slot room tidak cepat habis oleh spam.
+const CREATE_ROOM_LIMIT: usize = 3;
+const CREATE_ROOM_WINDOW: Duration = Duration::from_secs(60);
+
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+
+struct RateWindow {
+    hits: VecDeque<Instant>,
+    max: usize,
+    window: Duration,
+}
+
+impl RateWindow {
+    fn new(max: usize, window: Duration) -> Self {
+        Self {
+            hits: VecDeque::new(),
+            max,
+            window,
+        }
+    }
+
+    fn allow(&mut self, now: Instant) -> bool {
+        while let Some(&oldest) = self.hits.front() {
+            if now.duration_since(oldest) >= self.window {
+                self.hits.pop_front();
+            } else {
+                break;
+            }
+        }
+        if self.hits.len() >= self.max {
+            return false;
+        }
+        self.hits.push_back(now);
+        true
+    }
+}
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    res
+}
+
+fn normalize_authority(raw: &str, default_port: Option<&str>) -> Option<String> {
+    let authority = raw.trim().to_ascii_lowercase();
+    if authority.is_empty()
+        || authority.contains(['/', '?', '#', '@'])
+        || authority.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    if let Some(port) = default_port {
+        let suffix = format!(":{port}");
+        if let Some(host) = authority.strip_suffix(&suffix) {
+            if !host.is_empty() {
+                return Some(host.to_string());
+            }
+        }
+    }
+    Some(authority)
+}
+
+fn is_allowed_ws_origin(headers: &HeaderMap) -> bool {
+    let Some(origin_val) = headers.get(header::ORIGIN) else {
+        // Klien non-browser (termasuk test) biasanya tidak mengirim header Origin.
+        return true;
+    };
+    let Ok(origin) = origin_val.to_str() else {
+        return false;
+    };
+    let (raw_authority, default_port) = if let Some(rest) = origin.strip_prefix("http://") {
+        (rest, "80")
+    } else if let Some(rest) = origin.strip_prefix("https://") {
+        (rest, "443")
+    } else {
+        return false;
+    };
+    let Some(origin_authority) = normalize_authority(raw_authority, Some(default_port)) else {
+        return false;
+    };
+    if let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) {
+        if normalize_authority(host, Some(default_port)).as_deref() == Some(origin_authority.as_str())
+        {
+            return true;
+        }
+    }
+    if let Some(xfh) = headers
+        .get("x-forwarded-host")
+        .and_then(|v| v.to_str().ok())
+    {
+        let first = xfh.split(',').next().unwrap_or("");
+        if normalize_authority(first, Some(default_port)).as_deref()
+            == Some(origin_authority.as_str())
+        {
+            return true;
+        }
+    }
+    false
+}
 
 #[derive(Clone)]
 struct AppState {
@@ -265,6 +383,7 @@ fn build_router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(ws_handler))
         .with_state(state)
+        .layer(middleware::from_fn(security_headers))
 }
 
 /// Ctrl+C di terminal, atau SIGTERM dari `docker stop` / systemd.
@@ -530,9 +649,17 @@ async fn serve_board() -> Json<Vec<board::TileDef>> {
     Json(board::build_board())
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> impl IntoResponse {
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    State(st): State<AppState>,
+) -> Response {
+    if !is_allowed_ws_origin(&headers) {
+        return (StatusCode::FORBIDDEN, "Origin WebSocket tidak diizinkan.").into_response();
+    }
     ws.max_message_size(MAX_WS_MESSAGE_BYTES)
         .on_upgrade(move |socket| handle_socket(socket, st))
+        .into_response()
 }
 
 async fn handle_socket(socket: WebSocket, state: AppState) {
@@ -558,6 +685,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     let conn_id = Uuid::new_v4();
     // Pemain dikenali lewat token, bukan ID: ID bergeser kalau ada yang keluar dari lobby.
     let mut active_room: Option<(Arc<Mutex<Room>>, String)> = None;
+    let mut ws_limiter = RateWindow::new(WS_MSG_LIMIT, WS_MSG_WINDOW);
+    let mut consecutive_drops: u32 = 0;
+    let mut create_limiter = RateWindow::new(CREATE_ROOM_LIMIT, CREATE_ROOM_WINDOW);
 
     while let Ok(Some(Ok(frame))) = tokio::time::timeout(CLIENT_TIMEOUT, ws_rx.next()).await {
         let Message::Text(raw) = frame else {
@@ -566,6 +696,21 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
             }
             continue;
         };
+
+        if !ws_limiter.allow(Instant::now()) {
+            if consecutive_drops == 0 {
+                send_error(
+                    &out_tx,
+                    "Terlalu banyak permintaan dalam waktu singkat. Tunggu sebentar.".into(),
+                );
+            }
+            consecutive_drops += 1;
+            if consecutive_drops >= WS_MAX_CONSECUTIVE_DROPS {
+                break;
+            }
+            continue;
+        }
+        consecutive_drops = 0;
 
         let parsed: Result<ClientMsg, _> = serde_json::from_str(&raw);
         let msg = match parsed {
@@ -578,6 +723,13 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
         match msg {
             ClientMsg::CreateRoom { name, max_players } => {
+                if !create_limiter.allow(Instant::now()) {
+                    send_error(
+                        &out_tx,
+                        "Terlalu sering membuat room. Coba lagi dalam satu menit.".into(),
+                    );
+                    continue;
+                }
                 detach_from_room(active_room.take(), conn_id).await;
                 let created = state
                     .manager
@@ -734,10 +886,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         ClientMsg::RespondTrade { trade_id, accept } => {
                             r.game.respond_trade(pid, trade_id, accept)
                         }
-                        ClientMsg::Chat { text } => {
-                            r.add_chat(member, text);
-                            Ok(())
-                        }
+                        ClientMsg::Chat { text } => r.add_chat(member, text, Instant::now()),
                         ClientMsg::CreateRoom { .. }
                         | ClientMsg::JoinRoom { .. }
                         | ClientMsg::React { .. }
@@ -766,10 +915,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 /// Penonton hanya boleh mengobrol, atau duduk kalau ada kursi kosong di lobby.
 fn spectator_action(room: &mut Room, id: u32, action: ClientMsg) -> Result<(), String> {
     match action {
-        ClientMsg::Chat { text } => {
-            room.add_chat(Member::Spectator(id), text);
-            Ok(())
-        }
+        ClientMsg::Chat { text } => room.add_chat(Member::Spectator(id), text, Instant::now()),
         ClientMsg::TakeSeat => room.take_seat(id),
         _ => Err("Kamu sedang menonton, jadi belum bisa ikut bermain.".into()),
     }
@@ -956,7 +1102,8 @@ mod tests {
             tcp.write_all(request.as_bytes()).await.unwrap();
             let mut reply = Vec::new();
             tcp.read_to_end(&mut reply).await.unwrap();
-            let head = String::from_utf8_lossy(&reply[..reply.len().min(400)]).to_lowercase();
+            let raw = String::from_utf8_lossy(&reply);
+            let head = raw.split("\r\n\r\n").next().unwrap_or(&raw).to_lowercase();
             assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
             assert!(head.contains(kind), "{path}: {head}");
         }
@@ -1107,5 +1254,128 @@ mod tests {
         c.send(json!({"type": "join_room", "room_code": "ZZZZZ", "name": "x", "token": "lama"}))
             .await;
         c.wait_for("removed", |m| m["type"] == "removed").await;
+    }
+
+    #[tokio::test]
+    async fn security_headers_are_sent_on_http_responses() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let addr = spawn_server().await;
+        for path in ["/", "/api/info"] {
+            let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let req = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+            tcp.write_all(req.as_bytes()).await.unwrap();
+            let mut reply = Vec::new();
+            tcp.read_to_end(&mut reply).await.unwrap();
+            let raw = String::from_utf8_lossy(&reply);
+            let head = raw.split("\r\n\r\n").next().unwrap().to_lowercase();
+            assert!(head.contains("content-security-policy:"), "{path}: {head}");
+            assert!(
+                head.contains("x-content-type-options: nosniff"),
+                "{path}: {head}"
+            );
+            assert!(head.contains("x-frame-options: deny"), "{path}: {head}");
+            assert!(
+                head.contains("referrer-policy: no-referrer"),
+                "{path}: {head}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn websocket_rejects_cross_origin_and_allows_same_origin() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // Tanpa Origin (klien non-browser / test)
+        assert!(is_allowed_ws_origin(&HeaderMap::new()));
+
+        // Cocok dengan Host (localhost, IP LAN, HTTPS default port 443)
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, HeaderValue::from_static("localhost:3000"));
+        h.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://localhost:3000"),
+        );
+        assert!(is_allowed_ws_origin(&h));
+
+        let mut h_lan = HeaderMap::new();
+        h_lan.insert(header::HOST, HeaderValue::from_static("192.168.1.10:3000"));
+        h_lan.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://192.168.1.10:3000"),
+        );
+        assert!(is_allowed_ws_origin(&h_lan));
+
+        let mut h_tls = HeaderMap::new();
+        h_tls.insert(header::HOST, HeaderValue::from_static("game.example"));
+        h_tls.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://game.example:443"),
+        );
+        assert!(is_allowed_ws_origin(&h_tls));
+
+        // Cocok dengan X-Forwarded-Host (reverse proxy NetBird)
+        let mut h_proxy = HeaderMap::new();
+        h_proxy.insert(header::HOST, HeaderValue::from_static("127.0.0.1:3000"));
+        h_proxy.insert(
+            "x-forwarded-host",
+            HeaderValue::from_static("monopoli.example.services, internal"),
+        );
+        h_proxy.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://monopoli.example.services"),
+        );
+        assert!(is_allowed_ws_origin(&h_proxy));
+
+        // Origin asing ditolak
+        let mut h_evil = HeaderMap::new();
+        h_evil.insert(header::HOST, HeaderValue::from_static("localhost:3000"));
+        h_evil.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://evil.example"),
+        );
+        assert!(!is_allowed_ws_origin(&h_evil));
+
+        let addr = spawn_server().await;
+        let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req = format!(
+            "GET /ws HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://evil.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        tcp.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = [0u8; 1024];
+        let n = tokio::time::timeout(Duration::from_secs(5), tcp.read(&mut buf))
+            .await
+            .expect("timeout membaca balasan 403 /ws")
+            .unwrap();
+        let head = String::from_utf8_lossy(&buf[..n]);
+        assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+    }
+
+    #[tokio::test]
+    async fn websocket_rate_limits_room_creation_and_message_floods() {
+        let addr = spawn_server().await;
+
+        let mut creator = Client::connect(addr).await;
+        for i in 0..CREATE_ROOM_LIMIT {
+            creator
+                .send(json!({"type": "create_room", "name": format!("Host {i}")}))
+                .await;
+            creator.wait_for("joined", |m| m["type"] == "joined").await;
+        }
+        creator
+            .send(json!({"type": "create_room", "name": "Host spam"}))
+            .await;
+        let err = creator.wait_for("error", |m| m["type"] == "error").await;
+        assert!(err["message"]
+            .as_str()
+            .is_some_and(|t| t.contains("Terlalu sering membuat room")));
+
+        let mut flooder = Client::connect(addr).await;
+        for _ in 0..(WS_MSG_LIMIT + 5) {
+            flooder.send(json!({"type": "leave_room"})).await;
+        }
+        let flood_err = flooder.wait_for("error", |m| m["type"] == "error").await;
+        assert!(flood_err["message"]
+            .as_str()
+            .is_some_and(|t| t.contains("Terlalu banyak permintaan")));
     }
 }
