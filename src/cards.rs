@@ -10,8 +10,8 @@ pub enum DeckKind {
 impl DeckKind {
     pub fn label(&self) -> &'static str {
         match self {
-            DeckKind::Pemutihan => "PEMUTIHAN",
-            DeckKind::Penghitaman => "PENGHITAMAN",
+            DeckKind::Pemutihan => "Pemutihan",
+            DeckKind::Penghitaman => "Penghitaman",
         }
     }
 }
@@ -181,7 +181,7 @@ pub fn pemutihan_cards() -> Vec<CardDef> {
             id: 2,
             deck: DeckKind::Pemutihan,
             title: "Pulang Kampung".into(),
-            text: "Segera pindah ke petak MULAI (START) dan terima gaji Rp 2.000k sebagaimana mestinya!".into(),
+            text: "Segera pindah ke petak Mulai dan terima gaji Rp 2.000k sebagaimana mestinya!".into(),
             icon: "house".into(),
             keep_card: false,
             effect: CardEffect::PulangKampung,
@@ -226,7 +226,7 @@ pub fn pemutihan_cards() -> Vec<CardDef> {
             id: 7,
             deck: DeckKind::Pemutihan,
             title: "Investasi Berhasil".into(),
-            text: "Pilih satu properti milikmu — terima uang dari Bank sebesar 2× lipat biaya sewa properti tersebut!".into(),
+            text: "Pilih satu properti milikmu dan terima uang dari Bank sebesar 2× lipat biaya sewa properti tersebut!".into(),
             icon: "piggy-bank".into(),
             keep_card: false,
             effect: CardEffect::InvestasiBerhasil,
@@ -244,7 +244,7 @@ pub fn pemutihan_cards() -> Vec<CardDef> {
             id: 9,
             deck: DeckKind::Pemutihan,
             title: "Renovasi Gratis".into(),
-            text: "Bangun satu rumah/hotel GRATIS pada salah satu properti milikmu yang memenuhi syarat pembangunan!".into(),
+            text: "Bangun satu rumah/hotel gratis pada salah satu properti milikmu yang memenuhi syarat pembangunan!".into(),
             icon: "hammer".into(),
             keep_card: false,
             effect: CardEffect::RenovasiGratis,
@@ -357,7 +357,7 @@ pub fn penghitaman_cards() -> Vec<CardDef> {
             id: 104,
             deck: DeckKind::Penghitaman,
             title: "Memuliakan Tamu".into(),
-            text: "Pemain berikutnya yang singgah di propertimu justru harus KAMU bayar sebesar harga sewa normalnya!".into(),
+            text: "Pemain berikutnya yang singgah di propertimu justru harus kamu bayar sebesar harga sewa normalnya!".into(),
             icon: "concierge-bell".into(),
             keep_card: false,
             effect: CardEffect::MemuliakanTamu,
@@ -393,7 +393,7 @@ pub fn penghitaman_cards() -> Vec<CardDef> {
             id: 108,
             deck: DeckKind::Penghitaman,
             title: "Kena Razia".into(),
-            text: "Lempar 1 dadu — bayar denda ke Bank sebesar angka dadu × Rp 200k!".into(),
+            text: "Lempar 1 dadu, bayar denda ke Bank sebesar angka dadu × Rp 200k!".into(),
             icon: "badge-alert".into(),
             keep_card: false,
             effect: CardEffect::KenaRazia,
@@ -410,7 +410,7 @@ pub fn penghitaman_cards() -> Vec<CardDef> {
         CardDef {
             id: 110,
             deck: DeckKind::Penghitaman,
-            title: "Menyantuni Orang MISKIN".into(),
+            title: "Menyantuni Orang Miskin".into(),
             text: "Berbagi rezeki! Transfer 10% dari seluruh uang tunaimu kepada pemain lain yang uang tunainya paling sedikit.".into(),
             icon: "heart-handshake".into(),
             keep_card: false,
@@ -447,7 +447,7 @@ pub fn penghitaman_cards() -> Vec<CardDef> {
             id: 114,
             deck: DeckKind::Penghitaman,
             title: "Jalan Rusak".into(),
-            text: "Pilih satu properti milikmu — properti tersebut tidak bisa menghasilkan sewa selama 2 putaran penuh!".into(),
+            text: "Pilih satu properti milikmu. Properti tersebut tidak bisa menghasilkan sewa selama 2 putaran penuh!".into(),
             icon: "construction".into(),
             keep_card: false,
             effect: CardEffect::JalanRusak,

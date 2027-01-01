@@ -25,6 +25,10 @@ const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLES_CSS: &str = include_str!("../web/styles.css");
 const ICONS_JS: &str = include_str!("../web/icons.js");
 const APP_JS: &str = include_str!("../web/app.js");
+const AUDIO_JS: &str = include_str!("../web/audio.js");
+const FONT_FREDOKA: &[u8] = include_bytes!("../web/fonts/fredoka.woff2");
+const FONT_NUNITO: &[u8] = include_bytes!("../web/fonts/nunito.woff2");
+const MUSIC: &[u8] = include_bytes!("../web/audio/musik.mp3");
 
 /// Pesan klien paling besar (penawaran trade) jauh di bawah ini.
 const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024;
@@ -98,6 +102,19 @@ fn build_router(state: AppState) -> Router {
         .route("/styles.css", get(serve_css))
         .route("/icons.js", get(|| async { javascript(ICONS_JS) }))
         .route("/app.js", get(|| async { javascript(APP_JS) }))
+        .route("/audio.js", get(|| async { javascript(AUDIO_JS) }))
+        .route(
+            "/fonts/fredoka.woff2",
+            get(|| async { media("font/woff2", FONT_FREDOKA) }),
+        )
+        .route(
+            "/fonts/nunito.woff2",
+            get(|| async { media("font/woff2", FONT_NUNITO) }),
+        )
+        .route(
+            "/audio/musik.mp3",
+            get(|| async { media("audio/mpeg", MUSIC) }),
+        )
         .route("/api/info", get(serve_info))
         .route("/api/board", get(serve_board))
         .route("/healthz", get(|| async { "ok" }))
@@ -137,6 +154,17 @@ fn javascript(source: &'static str) -> impl IntoResponse {
             "application/javascript; charset=utf-8",
         )],
         source,
+    )
+}
+
+/// Font dan musik tidak berubah antar versi, jadi cukup diunduh sekali per perangkat.
+fn media(content_type: &'static str, bytes: &'static [u8]) -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=2592000"),
+        ],
+        bytes,
     )
 }
 
@@ -495,6 +523,39 @@ mod tests {
             m["state"]["players"][1]["is_bot"] == true
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn page_and_its_media_come_only_from_this_server() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for (name, source) in [
+            ("index.html", INDEX_HTML),
+            ("styles.css", STYLES_CSS),
+            ("app.js", APP_JS),
+            ("audio.js", AUDIO_JS),
+        ] {
+            assert!(
+                !source.contains("https://"),
+                "{name} memuat file dari situs lain"
+            );
+        }
+
+        let addr = spawn_server().await;
+        for (path, kind) in [
+            ("/audio.js", "application/javascript"),
+            ("/fonts/fredoka.woff2", "font/woff2"),
+            ("/fonts/nunito.woff2", "font/woff2"),
+            ("/audio/musik.mp3", "audio/mpeg"),
+        ] {
+            let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let request = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+            tcp.write_all(request.as_bytes()).await.unwrap();
+            let mut reply = Vec::new();
+            tcp.read_to_end(&mut reply).await.unwrap();
+            let head = String::from_utf8_lossy(&reply[..reply.len().min(400)]).to_lowercase();
+            assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
+            assert!(head.contains(kind), "{path}: {head}");
+        }
     }
 
     #[tokio::test]

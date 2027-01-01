@@ -1,6 +1,9 @@
 /* Monopoli Banda Aceh
    Papan cetak krem dan zamrud di atas meja kayu. Warna kuat hanya milik papan dan kartu;
    panel memakai satu netral hangat, dan emas hanya untuk aksi utama serta penanda giliran. */
+@font-face { font-family: "Nunito"; src: url("/fonts/nunito.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Fredoka"; src: url("/fonts/fredoka.woff2") format("woff2"); font-weight: 500 600; font-display: swap; }
+
 :root {
   color-scheme: dark;
   /* Panel */
@@ -261,7 +264,7 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
     #4b3325;
 }
 .table-stage.dragging { cursor: grabbing; }
-.table-glass { position: absolute; width: 144px; right: -24px; bottom: -40px; pointer-events: none; }
+.table-glass { position: absolute; width: 144px; left: 32px; bottom: 32px; pointer-events: none; }
 
 .hud-top-bar {
   display: flex;
@@ -293,13 +296,13 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
   grid-template: var(--bar) minmax(0, 1fr) auto / auto minmax(0, 1fr) var(--side);
   grid-template-areas:
     "bar    bar    bar"
-    "drawer board  players"
-    "drawer dock   activity";
+    "drawer board  side"
+    "drawer dock   side";
   place-items: stretch;
 }
-.mode-playing .table-stage::before { content: ""; grid-column: 3; grid-row: 2 / -1; background: var(--surface-1); border-left: 1px solid var(--line); z-index: 1; }
 .mode-playing .hud-top-bar { grid-area: bar; padding: 0 12px; background: var(--surface-1); border-bottom: 1px solid var(--line); }
-.mode-playing .table-glass { right: calc(var(--side) - 24px); }
+/* Cangkir hanya sebesar ruang meja yang tersisa di kiri papan, jadi tidak pernah terpotong atau tertutup */
+.mode-playing .table-glass { left: 20px; bottom: 20px; width: clamp(0px, calc((100vw - var(--side) - 100dvh + 176px) / 2 - 40px), 144px); }
 @media (max-aspect-ratio: 13/9) { .mode-playing .table-glass { display: none; } }
 
 /* ---------- Papan ---------- */
@@ -360,9 +363,9 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .side-left .color-band { border-left: 1px solid var(--ink); }
 .side-right .color-band { border-right: 1px solid var(--ink); }
 
-.tile-inner { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 0.5cqw 0; }
-.side-top .tile-inner { padding-top: 1cqw; }
-.side-bottom .tile-inner { padding-bottom: 1cqw; }
+.tile-inner { transform-style: preserve-3d; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 0.5cqw 0; }
+.side-top .tile-inner { padding-top: 0.7cqw; }
+.side-bottom .tile-inner { padding-bottom: 0.7cqw; }
 .side-left .tile-inner { padding-left: 0.8cqw; }
 .side-right .tile-inner { padding-right: 0.8cqw; }
 /* Batas 10px menjaga teks terbaca di laptop 768px. Ikon yang mengecil kalau ruangnya kurang. */
@@ -370,17 +373,19 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .tile-name.long { font-size: max(10px, 1.24cqw); font-weight: 500; }
 .tile-penghitaman .tile-name { font-weight: 500; }
 .tile-price { font-size: max(10px, 1.3cqw); line-height: 1.15; color: var(--ink-2); white-space: nowrap; }
-.tile-art { flex: 0 1 3.1cqw; display: grid; place-items: center; min-height: 0; }
+/* Baris tengah: cap pemilik, lalu ikon petak atau bidak yang sedang singgah */
+.tile-mid { flex: 0 1 3.5cqw; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5cqw; transform-style: preserve-3d; }
+.side-left .tile-mid, .side-right .tile-mid { flex-basis: 2.8cqw; }
+.corner .tile-mid { flex: none; height: 4.6cqw; }
+.tile-art { display: grid; place-items: center; height: 100%; min-height: 0; }
 .tile-art svg { width: 3.1cqw; height: 100%; }
-.side-left .tile-art, .side-right .tile-art { flex-basis: 2.5cqw; }
-.corner .tile-art { flex: none; }
 
 .tile-pemutihan { background: #e5efdf; }
 .tile-penghitaman { background: #2c2224; color: #f6dcd6; }
 .tile-penghitaman:hover { background: #382b2e; }
 .tile-penghitaman .tile-price { color: #cfaaa5; }
 
-.corner-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7cqw; }
+.corner-body { transform-style: preserve-3d; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.7cqw; }
 .corner .tile-name { font: 600 2cqw/1.1 var(--display); }
 .corner .tile-art svg { width: 4.6cqw; height: 4.6cqw; }
 .corner .tile-price { font-size: max(10px, 1.34cqw); }
@@ -390,11 +395,9 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .corner-sabang:hover { background: #126c7f; }
 .corner-sabang .tile-price { color: #c8e6ea; }
 
-/* Pemilik: pita warna di tepi luar petak */
-.owner-strip { position: absolute; inset: auto 0 0 0; height: 0.8cqw; }
-.side-top .owner-strip { inset: 0 0 auto 0; }
-.side-left .owner-strip { inset: 0 auto 0 0; width: 0.8cqw; height: auto; }
-.side-right .owner-strip { inset: 0 0 0 auto; width: 0.8cqw; height: auto; }
+/* Pemilik: cap berisi bidaknya. Persegi, supaya tidak tertukar dengan bidak bulat yang sedang singgah */
+.owner-seal { flex: none; display: grid; place-items: center; width: 2.7cqw; height: 2.7cqw; border-radius: 0.6cqw; background: var(--c); color: #fff; box-shadow: 0 0 0 1px var(--ink); }
+.owner-seal svg { width: 2cqw; height: 2cqw; }
 
 .tile.mortgaged { background: repeating-linear-gradient(-45deg, #e6ddc9 0 6px, #d6ccb6 6px 12px); }
 .tile.mortgaged .tile-art, .tile.mortgaged .color-band { opacity: 0.45; }
@@ -405,15 +408,21 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .tile.active-tile::after, .tile.selected-tile::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--gold); pointer-events: none; z-index: 3; }
 .tile.selected-tile::after { border-color: var(--emerald); }
 
-/* Rumah dan hotel dengan bentuk atap, seperti bangunan kayu di papan asli */
-.house-pip, .hotel-pip { display: block; width: 1.35cqw; height: 1.35cqw; clip-path: polygon(50% 0, 100% 42%, 100% 100%, 0 100%, 0 42%); background: linear-gradient(90deg, #f4fbf5 0 52%, #c9dccd 52%); }
-.hotel-pip { width: 2.9cqw; height: 1.7cqw; clip-path: polygon(14% 0, 86% 0, 100% 38%, 100% 100%, 0 100%, 0 38%); background: linear-gradient(180deg, #fff 0 38%, #ffe3a3 38%); }
+/* Rumah dan hotel */
+.house-pip { display: block; flex: none; width: 1.8cqw; height: 1.8cqw; overflow: visible; }
+.hotel-pip { display: block; flex: none; width: 4cqw; height: 2cqw; overflow: visible; }
+/* Garis warna di petak samping tegak, jadi hotelnya ikut diputar menghadap tengah papan */
+.side-left .hotel-pip { transform: rotate(90deg); }
+.side-right .hotel-pip { transform: rotate(-90deg); }
+.color-band .roof { fill: #fffaf0; stroke: var(--ink); stroke-width: 0.7; stroke-linejoin: round; }
+.color-band .wall { fill: #e9cf9a; stroke: var(--ink); stroke-width: 0.6; }
+.color-band .posts { fill: none; stroke: #fffaf0; stroke-width: 1.3; }
+.hotel-pip .roof { fill: #ffd668; }
 
 /* ---------- Bidak ---------- */
-.pawns-layer { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 1px; pointer-events: none; z-index: 4; transform-style: preserve-3d; }
-.pawn-3d { position: relative; width: 4cqw; height: 4cqw; transform-style: preserve-3d; }
-.crowded .pawn-3d { width: 2.9cqw; height: 2.9cqw; }
-.corner .pawn-3d { width: 4.2cqw; height: 4.2cqw; }
+.pawns-layer { display: flex; align-items: center; pointer-events: none; transform-style: preserve-3d; }
+.pawn-3d { position: relative; flex: none; width: var(--pawn); height: var(--pawn); transform-style: preserve-3d; }
+.pawn-3d + .pawn-3d { margin-left: var(--tuck); }
 .pawn-shadow { position: absolute; inset: 0; border-radius: 50%; background: rgba(31, 24, 14, 0.42); transform: translate(6%, 14%); }
 .pawn-base {
   position: absolute;
@@ -426,8 +435,7 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
   transform: translateZ(6px);
 }
 .pawn-figure { color: #fff; transform: rotateX(var(--pawn-counter-x, 0deg)); }
-.pawn-figure svg { display: block; width: 2.3cqw; height: 2.3cqw; }
-.crowded .pawn-figure svg { width: 1.7cqw; height: 1.7cqw; }
+.pawn-figure svg { display: block; width: calc(var(--pawn) * 0.58); height: calc(var(--pawn) * 0.58); }
 .current-turn-pawn .pawn-base { box-shadow: 0 0 0 0.34cqw var(--gold), inset 0 0 0 0.24cqw #fffaf0, inset 0 -0.45cqw 0 0.2cqw rgba(0, 0, 0, 0.2); }
 .hopping .pawn-base { animation: pawnHop 0.19s var(--ease); }
 @keyframes pawnHop {
@@ -446,18 +454,7 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 }
 .center-inner-frame { position: relative; width: 100%; height: 100%; border: 1px solid rgba(29, 90, 68, 0.45); outline: 1px solid rgba(29, 90, 68, 0.25); outline-offset: -0.7cqw; transform-style: preserve-3d; }
 
-.center-art { position: absolute; top: 4.5%; left: 12%; width: 76%; }
-.center-art path, .center-art circle { stroke: var(--emerald-deep); stroke-width: 1.6; stroke-linejoin: round; }
-.center-art .wall { fill: #fbf6e8; }
-.center-art .arch-frame { fill: #efe4c8; stroke: var(--emerald); }
-.center-art .dome { fill: #26332e; }
-.center-art .arch { fill: #2f7258; }
-.center-art .ornament { fill: #e6f0e4; stroke: var(--emerald); stroke-width: 1.5; }
-.center-art .gold-line { fill: none; stroke: #b17f22; stroke-width: 2; stroke-linecap: round; }
-.center-art .finial { stroke: #b17f22; stroke-width: 2.4; stroke-linecap: round; }
-.center-art .finial-dot { fill: #dba945; stroke: #b17f22; stroke-width: 1.4; }
-.center-art .ground { stroke-width: 3; stroke-linecap: round; }
-.center-art .water { fill: none; stroke-opacity: 0.45; stroke-width: 2; stroke-linecap: round; }
+.center-art { position: absolute; top: 3%; left: 28.5%; width: 43%; fill: #b17f22; }
 
 .center-plaque { position: absolute; top: 50.5%; left: 50%; transform: translateX(-50%); width: 62%; padding: 1cqw 0 1.1cqw; text-align: center; background: var(--emerald); color: var(--paper); clip-path: polygon(0 0, 100% 0, 95.5% 50%, 100% 100%, 0 100%, 4.5% 50%); }
 .plaque-main { font: 600 6cqw/1 var(--display); letter-spacing: 0.01em; }
@@ -583,8 +580,13 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .dock-bid-wrap span { position: absolute; right: 10px; top: 10px; color: var(--text-3); }
 .auction-submit-row > button { min-height: 40px; padding: 0 12px; }
 
+/* ---------- Info petak (hanya HP) ---------- */
+.tile-strip { display: none; }
+
 /* ---------- Pemain ---------- */
-.hud-right-players { grid-area: players; min-height: 0; overflow-y: auto; z-index: 1; }
+.side-panel { grid-area: side; min-height: 0; display: flex; flex-direction: column; background: var(--surface-1); border-left: 1px solid var(--line); z-index: 2; }
+.mode-setup .side-panel { display: none; }
+.hud-right-players { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .hud-player-card { position: relative; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .hud-player-card.active-turn { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--gold); }
 .hud-player-card.bankrupt { opacity: 0.45; }
@@ -592,7 +594,8 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .hud-p-main { flex: 1; min-width: 0; }
 .hud-p-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .hud-p-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hud-p-sub { font-size: 12px; line-height: 16px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-p-sub { font-size: 12px; line-height: 16px; color: var(--text-2); text-wrap: pretty; }
+.hud-p-flag { flex: none; color: var(--text-2); }
 .hud-p-money { text-align: right; flex: none; }
 .hud-p-cash { font-weight: 600; font-size: 16px; }
 .hud-p-net { font-size: 12px; line-height: 16px; color: var(--text-3); }
@@ -641,14 +644,11 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .prop-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prop-chip-meta { font-size: 11px; color: var(--gold); font-weight: 600; flex: none; }
 .prop-chip.pawned .prop-chip-meta { color: var(--text-3); }
-.card-cash-float { position: absolute; right: 16px; top: 4px; padding: 0 8px; border-radius: 4px; font-weight: 600; line-height: 24px; animation: floatUp 2.4s var(--ease) forwards; }
-.card-cash-float.plus { background: #1f4a37; color: #b6ecd0; }
-.card-cash-float.minus { background: #5c2320; color: #fbd9d4; }
-@keyframes floatUp {
-  0% { opacity: 0; transform: translateY(8px); }
-  12%, 76% { opacity: 1; transform: none; }
-  100% { opacity: 0; transform: translateY(-8px); }
-}
+/* Perubahan kas menggantikan baris Total sebentar, jadi angka kas tetap terbaca */
+.hud-p-delta { font-size: 13px; line-height: 16px; font-weight: 700; }
+.hud-p-delta.plus { color: var(--good); }
+.hud-p-delta.minus { color: var(--bad); }
+.hud-p-delta.fresh { animation: rise 0.3s var(--ease); }
 
 .hud-pending-trades { padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .trade-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
@@ -659,15 +659,16 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .trade-line span:first-child { color: var(--text-2); }
 
 /* ---------- Riwayat dan obrolan ---------- */
-.activity-dock { grid-area: activity; display: flex; flex-direction: column; border-top: 1px solid var(--line); border-left: 1px solid var(--line); background: var(--surface-1); z-index: 2; }
-.activity-pill { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; color: var(--text-2); text-align: left; }
+.activity-dock { flex: 1 0 208px; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.activity-expanded, .act-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.activity-pill { display: none; align-items: center; gap: 12px; height: 48px; padding: 0 16px; color: var(--text-2); text-align: left; }
 .activity-pill:hover { color: var(--text); }
 .act-latest { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-tabs { display: flex; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .act-tab { position: relative; height: 40px; color: var(--text-3); font-weight: 600; }
 .act-tab.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--gold); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
-.scroll-pane { height: min(240px, 32dvh); overflow-y: auto; padding: 8px 16px; }
+.scroll-pane { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px; }
 .log-item { padding: 4px 0; font-size: 13px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere; }
 .log-item:first-child { color: var(--text); }
 .chat-item { display: flex; gap: 8px; padding: 4px 0; overflow-wrap: anywhere; }
@@ -678,22 +679,20 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .chat-form button { min-height: 36px; }
 
 /* ---------- Pemberitahuan ---------- */
-.toast-area, .cash-delta-area { position: fixed; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.toast-area { position: fixed; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .toast-area { top: 72px; z-index: 60; width: max-content; max-width: calc(100vw - 32px); }
-.cash-delta-area { top: 46%; z-index: 20; }
-.mode-playing .toast-area, .mode-playing .cash-delta-area { left: calc((100vw - var(--side)) / 2); }
-.mode-playing .toast-area { top: calc(var(--bar) + 20dvh); }
-.mode-playing .cash-delta-area { top: calc(var(--bar) + 14dvh); }
+/* Saat main pesan menempati bagian tengah bilah atas yang memang kosong, bukan papan */
+.mode-playing .toast-area { top: 4px; }
+.mode-playing .toast { display: flex; align-items: center; min-height: 48px; padding: 4px 16px; background: var(--surface-3); font-size: 13px; line-height: 18px; }
 /* Dialog terbuka: pesan pindah ke atas supaya isi dialog tetap terbaca */
 body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 .toast { max-width: min(360px, calc(100vw - 32px)); padding: 12px 16px; border-radius: var(--radius-m); background: var(--surface-1); box-shadow: 0 12px 32px rgba(12, 7, 4, 0.45); animation: rise 0.3s var(--ease); }
 .toast.error { box-shadow: inset 3px 0 0 var(--bad), 0 12px 32px rgba(12, 7, 4, 0.45); }
 .parkir-toast { display: flex; gap: 12px; align-items: flex-start; font-size: 13px; line-height: 18px; }
-.parkir-sign { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-s); background: #1f5fa8; color: #fff; font: 600 22px/1 var(--display); flex: none; }
-.parkir-quip { margin-top: 4px; color: var(--text-2); }
-.cash-delta-pill { display: flex; gap: 12px; padding: 8px 16px; border-radius: var(--radius-s); background: var(--surface-1); box-shadow: 0 8px 24px rgba(12, 7, 4, 0.4); animation: floatUp 2.9s var(--ease) forwards; }
-.cash-delta-pill.plus strong { color: var(--good); }
-.cash-delta-pill.minus strong { color: var(--bad); }
+.parkir-sign { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-s); background: #1f5fa8; color: #fff; font: 600 22px/1 var(--display); flex: none; }
+.parkir-quip { color: var(--text-2); }
+.parkir-toast div div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(300px, calc(100vw - 96px)); }
+.parkir-toast strong, .parkir-toast strong + div { display: inline; }
 
 /* ---------- Dialog ---------- */
 .modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; }
@@ -735,6 +734,14 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 #startForm .seg input { position: absolute; opacity: 0; pointer-events: none; }
 #startForm .seg:has(:checked) { background: var(--surface-3); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 #startForm .seg:has(:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.sound-card { width: min(360px, 100%); }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; cursor: pointer; }
+.switch-row strong, .switch-row .muted-xs { display: block; }
+.modal-card .switch { appearance: none; position: relative; width: 44px; height: 24px; border-radius: 12px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: background-color 0.15s var(--ease); }
+.switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-2); transition: transform 0.15s var(--ease), background-color 0.15s var(--ease); }
+.switch:checked { background: var(--gold); }
+.switch:checked::after { transform: translateX(20px); background: var(--gold-ink); }
 
 .choice-header { display: flex; align-items: center; gap: 12px; }
 .choice-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-s); }
@@ -787,10 +794,9 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
     grid-template: var(--bar) minmax(0, 1fr) auto / minmax(0, 1fr) var(--side);
     grid-template-areas:
       "bar   bar"
-      "board players"
-      "dock  activity";
+      "board side"
+      "dock  side";
   }
-  .mode-playing .table-stage::before { grid-column: 2; }
   .mode-playing .property-drawer {
     position: fixed;
     left: 12px;
@@ -799,6 +805,73 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
     width: 260px;
     max-height: calc(100dvh - var(--bar) - 24px);
     z-index: 25;
+  }
+}
+
+/* Laptop pendek: panel aksi di bawah papan membuat petak terlalu kecil untuk dibaca,
+   jadi panelnya naik ke atas daftar pemain dan papan memakai tinggi penuh */
+@media (min-width: 761px) and (max-height: 860px) {
+  .mode-playing .table-stage {
+    grid-template: var(--bar) auto minmax(0, 1fr) / auto minmax(0, 1fr) var(--side);
+    grid-template-areas:
+      "bar    bar   bar"
+      "drawer board dock"
+      "drawer board side";
+  }
+  .mode-playing .table-glass { width: clamp(0px, calc((100vw - var(--side) - 100dvh + 72px) / 2 - 40px), 144px); }
+  .action-dock { justify-self: stretch; width: auto; min-height: 148px; margin: 0; border: 0; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  .action-dock.my-turn { border-color: var(--line); box-shadow: inset 0 3px 0 var(--gold); }
+  .action-dock-body { flex: 1; flex-direction: column; align-items: stretch; }
+  .action-dock-left { flex: none; }
+  .action-dock-right > button { flex: 1 1 auto; }
+  .action-dock-right.auction-controls { flex: none; max-width: none; }
+  .activity-dock { flex-basis: 152px; }
+}
+@media (min-width: 761px) and (max-width: 1140px) and (max-height: 860px) {
+  .mode-playing .table-stage {
+    grid-template: var(--bar) auto minmax(0, 1fr) / minmax(0, 1fr) var(--side);
+    grid-template-areas: "bar bar" "board dock" "board side";
+  }
+}
+
+/* Tablet tegak: papan selebar layar, pemain dan riwayat bersebelahan di bawahnya */
+@media (min-width: 761px) and (max-width: 1140px) and (min-height: 861px) and (orientation: portrait) {
+  .mode-playing .table-stage {
+    grid-template: var(--bar) auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template-areas: "bar" "board" "dock" "side";
+  }
+  .mode-playing .board-slot { height: min(100vw, calc(100dvh - 448px)); }
+  .mode-playing .side-panel { flex-direction: row; border-left: 0; border-top: 1px solid var(--line); }
+  .mode-playing .side-panel > * { flex: 1 1 0; min-width: 0; }
+  .activity-dock { border-top: 0; border-left: 1px solid var(--line); }
+  .mode-playing .table-glass { display: none; }
+}
+
+/* HP mendatar: pemain dan riwayat digulir bersama karena tidak muat berbagi tinggi */
+@media (min-width: 761px) and (max-height: 520px) {
+  .action-dock { min-height: 0; }
+  .mode-playing .side-panel { overflow-y: auto; }
+  .mode-playing .side-panel > * { flex: none; }
+  .activity-dock { height: 208px; }
+}
+
+/* Papan kecil di jendela sempit: cap dan harga berbagi satu baris, ikon mengalah */
+@media (min-width: 761px) {
+  @container (max-width: 720px) {
+    .tile-name { font-size: max(9px, 1.38cqw); line-height: 1.05; }
+    .tile-name.long { font-size: max(9px, 1.24cqw); letter-spacing: -0.02em; }
+    .tile-price { font-size: max(9px, 1.3cqw); }
+    :is(.side-left, .side-right):not(.tile-pemutihan, .tile-penghitaman) .tile-inner:has(.owner-seal, .pawns-layer) { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: space-evenly; align-items: center; gap: 0 3px; }
+    :is(.side-left, .side-right) .tile-inner:has(.owner-seal, .pawns-layer) .tile-name { grid-column: 1 / -1; }
+    :is(.side-left, .side-right) .tile-inner:has(.owner-seal, .pawns-layer) .tile-mid { width: auto; justify-self: center; }
+    :is(.side-left, .side-right) .tile-inner:has(.many, .owner-seal + .pawns-layer) .tile-mid { grid-column: 1 / -1; }
+    :is(.side-left, .side-right) :is(.owner-seal + .tile-art, .tile-inner:has(.many, .owner-seal + .pawns-layer) .tile-price) { display: none; }
+  }
+  /* Terlalu kecil untuk teks: cukup ikon seperti di HP, rinciannya ada di kartu properti */
+  @container (max-width: 560px) {
+    .tile:not(.corner) :is(.tile-name, .tile-price), .corner .tile-price { display: none; }
+    .tile-mid, .side-left .tile-mid, .side-right .tile-mid { flex: 1; }
+    .owner-seal + .tile-art { display: block; }
   }
 }
 
@@ -813,62 +886,96 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 
   .mode-playing .table-stage {
     height: 100dvh;
-    grid-template: auto auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
-    grid-template-areas: "bar" "players" "board" "dock" "activity";
+    grid-template: auto auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr);
+    grid-template-areas: "bar" "players" "board" "strip" "dock" "activity";
   }
-  .mode-playing .table-stage::before { display: none; }
+  .mode-playing .side-panel { display: contents; }
   .mode-playing .hud-top-bar { flex-wrap: wrap; gap: 0; padding: 4px 8px; }
   .hud-top-left, .floating-toolbar { width: 100%; justify-content: space-between; }
-  .hud-chip { height: 32px; padding: 0 8px; font-size: 13px; }
-  .tool-icon-btn { min-width: 40px; height: 40px; }
+  .hud-chip { height: 40px; padding: 0 8px; font-size: 13px; }
+  .tool-icon-btn, .tool-text-btn { min-width: 40px; height: 40px; }
+  .btn-sm, .icon-btn, .hud-p-actions .icon-btn, .auction-quick-btn, .deed-close, .prop-list-toggle, .prop-chip { min-height: 40px; }
+  .icon-btn, .hud-p-actions .icon-btn, .deed-close, .auction-reset-btn { width: 40px; height: 40px; }
+  .deed-close { top: 8px; right: 8px; }
+  .deed-head { padding: 12px 44px; }
   #btnResetCam { display: none; }
 
-  .hud-right-players { background: var(--surface-1); border-bottom: 1px solid var(--line); max-height: 34dvh; }
-  .hud-players-list { display: flex; overflow-x: auto; }
-  .hud-player-card { flex: 0 0 196px; min-width: 0; padding: 8px 12px; border: 0; border-right: 1px solid var(--line); }
+  /* Semua pemain terlihat sekaligus; ketuk satu untuk melihat propertinya */
+  .hud-right-players { grid-area: players; background: var(--surface-1); border-bottom: 1px solid var(--line); overflow: visible; z-index: 3; }
+  .hud-players-list { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .hud-player-card { grid-column: span 2; min-width: 0; padding: 4px 8px; border: 0; box-shadow: inset -1px 0 0 var(--line); }
+  [data-count="2"] .hud-player-card, [data-count="4"] .hud-player-card { grid-column: span 3; }
+  .hud-right-players { position: relative; }
+  .hud-pending-trades { max-height: 36dvh; overflow-y: auto; }
+  .hud-players-list .hud-player-card.open { position: absolute; inset: 100% 0 auto; max-height: 50dvh; overflow-y: auto; padding: 8px 16px 12px; background: var(--surface-2); box-shadow: 0 16px 32px rgba(12, 7, 4, 0.5); }
+  .hud-player-card.open .hud-p-foot { margin-top: 4px; justify-content: space-between; }
+  .hud-player-card.open .deed-tracker, .hud-player-card.open .player-props-section { display: flex; flex-wrap: wrap; }
+  .hud-player-card.open .prop-chip-list { margin: 0; }
+  .hud-player-card.open .prop-list-toggle { display: none; }
   .hud-player-card.active-turn { box-shadow: inset 0 3px 0 var(--gold); }
   .hud-p-top { gap: 8px; }
   .hud-p-top .chess-avatar { width: 28px !important; height: 28px !important; }
-  .hud-p-net, .deed-tracker, .player-props-section, .hud-p-name-row .you-tag { display: none; }
-  .hud-p-cash { font-size: 14px; }
+  .hud-p-net, .deed-tracker, .player-props-section, .hud-p-name-row .you-tag, .hud-player-card:not(.open) .hud-p-sub, .hud-player-card:not(.open) .hud-p-foot { display: none; }
+  .hud-p-top { min-height: 40px; cursor: pointer; }
+  .hud-player-card:not(.open) .hud-p-top { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-content: center; }
+  .hud-player-card:not(.open) .chess-avatar { grid-row: 1 / 3; align-self: center; }
+  .hud-player-card:not(.open) .hud-p-money { display: flex; gap: 8px; text-align: left; line-height: 16px; }
+  /* Sel sempit: perubahan kas menempati baris nama sebentar, pemiliknya tetap jelas dari bidak */
+  .hud-player-card:not(.open):has(.hud-p-delta) .hud-p-main { visibility: hidden; }
+  .hud-player-card:not(.open) .hud-p-delta { position: absolute; top: 7px; left: 44px; line-height: 18px; }
+  .hud-p-name-row { gap: 4px; }
+  .hud-p-name, .hud-p-cash { font-size: 13px; line-height: 18px; }
   .hud-p-foot { margin: 0; min-height: 0; justify-content: flex-end; }
-  .hud-p-foot [data-quick-trade] { display: none; }
-  .hud-players-list { scrollbar-width: none; }
-  .hud-players-list::-webkit-scrollbar { display: none; }
 
-  .mode-playing .board-slot { padding: 4px; }
+  .mode-playing .tile-strip { grid-area: strip; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 16px; text-align: left; background: var(--surface-2); border-top: 1px solid var(--line); color: var(--text-3); z-index: 1; }
+  .mode-playing .tile-strip.hidden { display: none; }
+  .strip-main { flex: 1; min-width: 0; color: var(--text); }
+  .strip-main strong, .strip-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .strip-main span { font-size: 13px; line-height: 18px; color: var(--text-2); }
+
+  /* Rata atas: saat tombol aksi muncul, yang menyusut hanya ruang kosong di bawah papan */
+  .mode-playing .board-slot { padding: 4px; align-items: start; }
   .mode-playing .board-viewport { width: min(100cqw, 100cqh); }
   .tile:not(.corner) .tile-name, .tile:not(.corner) .tile-price, .corner .tile-price { display: none; }
-  .corner .tile-name { font-size: 11px; }
+  .corner .tile-name { font-size: max(9px, 3cqw); }
   .tile-inner { justify-content: center; }
-  .tile:not(.corner) .tile-art { flex: none; }
-  .tile-art svg, .side-left .tile-art svg, .side-right .tile-art svg { width: 5cqw; height: 5cqw; }
+  .tile-mid, .side-left .tile-mid, .side-right .tile-mid { flex: 1; gap: 1px; }
+  .side-top .tile-mid, .side-bottom .tile-mid { flex-direction: column; }
+  .tile-art { height: auto; }
+  .tile-art svg { width: 5cqw; height: 5cqw; }
+  .owner-seal { width: 3.9cqw; height: 3.9cqw; }
+  .side-top .owner-seal + .tile-art svg, .side-bottom .owner-seal + .tile-art svg { width: 3.8cqw; height: 3.8cqw; }
+  .owner-seal svg { width: 3cqw; height: 3cqw; }
+  .tile-mid:has(.many) .owner-seal { display: none; }
+  .house-pip { width: 1.9cqw; height: 1.9cqw; }
   .tile.active-tile::after, .tile.selected-tile::after { border-width: 2px; }
-  .pawn-3d { width: 6cqw; height: 6cqw; }
-  .pawn-figure svg { width: 3.6cqw; height: 3.6cqw; }
-  .deck-title { font-size: 11px; }
+  .deck-title { font-size: max(9px, 3cqw); }
   .deck-count, .center-status-pill { display: none; }
   .deck-stack { width: 30%; }
   .dice-cluster { transform: translateZ(21px) scale(0.72); }
 
   .action-dock { width: 100%; margin: 0; min-height: 0; padding: 12px 16px; gap: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
   .action-dock-body { flex-direction: column; align-items: stretch; gap: 8px; }
+  /* Susunannya kolom di sini, jadi flex-basis 200px dari laptop akan menjadi tinggi kosong */
+  .action-dock-left { flex: none; }
   .action-dock-right { max-width: none; justify-content: stretch; }
   .action-dock-right > button { flex: 1 1 auto; }
-  .action-dock-right.auction-controls { max-width: none; }
+  .action-dock-right.auction-controls { flex: none; max-width: none; }
   .dock-title { font-size: 18px; line-height: 22px; }
   .dock-facts { margin-top: 6px; gap: 4px 16px; }
   .dock-facts > div { display: flex; justify-content: space-between; gap: 8px; }
   .dock-facts span, .dock-facts strong { font-size: 13px; line-height: 20px; }
   kbd { display: none; }
   /* Riwayat naik menutupi papan, bukan mendorongnya */
-  .activity-dock { position: relative; border-left: 0; }
+  .activity-dock { grid-area: activity; position: relative; background: var(--surface-1); z-index: 2; }
+  .activity-pill { display: flex; }
   .activity-expanded { position: absolute; inset: auto 0 100% 0; background: var(--surface-1); border-top: 1px solid var(--line); box-shadow: 0 -12px 32px rgba(12, 7, 4, 0.5); }
-  .scroll-pane { height: 44dvh; }
+  .scroll-pane { flex: none; height: 44dvh; }
   .activity-pill { height: 44px; }
 
   .mode-playing .property-drawer { position: fixed; inset: auto 8px 8px; margin: 0; width: auto; max-height: 76dvh; z-index: 30; }
-  .mode-playing .toast-area, .mode-playing .cash-delta-area { left: 50%; }
+  .mode-playing .toast-area { width: calc(100vw - 16px); max-width: none; }
+  .mode-playing .toast { max-width: 100%; }
   .trade-columns, .rules-list { grid-template-columns: 1fr; }
   .modal-foot { flex-wrap: wrap; justify-content: flex-end; }
   .modal-foot > span { flex: 1 0 100%; }

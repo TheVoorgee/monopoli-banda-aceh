@@ -40,7 +40,7 @@ pub struct Player {
     pub color: String,
     pub cash: i64,
     pub position: usize,
-    /// Jumlah putaran melewati MULAI; baru boleh membeli tanah jika >= 1
+    /// Jumlah putaran melewati Mulai; baru boleh membeli tanah jika >= 1
     pub laps_completed: u32,
     /// Tiket upgrade rumah/hotel gratis (dari Petak Bonus atau Renovasi Gratis)
     pub free_upgrades: u8,
@@ -400,7 +400,7 @@ impl GameState {
         };
         gs.push_log(
             "info",
-            "Room Monopoli Banda Aceh dibuat. Deck PEMUTIHAN (17) & PENGHITAMAN (17) siap!",
+            "Room Monopoli Banda Aceh dibuat. Dek Pemutihan dan Penghitaman siap, masing-masing 17 kartu.",
         );
         gs
     }
@@ -602,7 +602,7 @@ impl GameState {
         self.push_log(
             "info",
             format!(
-                "Permainan dimulai! Giliran pertama: {first_name}. Selesaikan 1 putaran (gajian di MULAI) untuk membuka izin membeli tanah."
+                "Permainan dimulai. Giliran pertama: {first_name}. Selesaikan 1 putaran (gajian di Mulai) untuk membuka izin membeli tanah."
             ),
         );
         Ok(())
@@ -646,7 +646,7 @@ impl GameState {
                 self.pending_extra_roll = false;
                 self.push_log(
                     "jail",
-                    format!("{pname} melempar dadu kembar ({d1} + {d2}) dan bebas dari Penjara!"),
+                    format!("{pname} melempar dadu kembar ({d1} + {d2}) dan bebas dari Penjara."),
                 );
                 self.advance_player_steps(player_id, total, total);
                 return Ok((d1, d2));
@@ -658,7 +658,7 @@ impl GameState {
                     self.push_log(
                         "jail",
                         format!(
-                            "{pname} melempar ({d1} + {d2}) pada giliran ke-3 di Penjara. Wajib bayar denda Rp 500k dan bergerak!"
+                            "{pname} melempar ({d1} + {d2}) pada giliran ke-3 di Penjara. Wajib bayar denda Rp 500k dan bergerak."
                         ),
                     );
                     self.charge_player(
@@ -694,7 +694,7 @@ impl GameState {
                 self.push_log(
                     "jail",
                     format!(
-                        "{pname} melempar dadu kembar ({d1} + {d2}) 3× berturut-turut! Langsung masuk Penjara."
+                        "{pname} melempar dadu kembar ({d1} + {d2}) 3× berturut-turut. Langsung masuk Penjara."
                     ),
                 );
                 self.send_to_jail(player_id);
@@ -704,7 +704,7 @@ impl GameState {
             self.push_log(
                 "info",
                 format!(
-                    "{pname} melempar dadu kembar ({d1} + {d2} = {total})! Dapat lemparan ekstra."
+                    "{pname} melempar dadu kembar ({d1} + {d2} = {total}). Dapat lemparan ekstra."
                 ),
             );
         } else {
@@ -737,7 +737,7 @@ impl GameState {
         let pname = self.players[player_id].name.clone();
         self.push_log(
             "jail",
-            format!("{pname} membayar tebusan Rp 500k (masuk ke Pot Bonus) dan bebas dari Penjara!"),
+            format!("{pname} membayar tebusan Rp 500k (masuk ke Pot Bonus) dan bebas dari Penjara."),
         );
         Ok(())
     }
@@ -759,7 +759,7 @@ impl GameState {
         let pname = self.players[player_id].name.clone();
         self.push_log(
             "pemutihan",
-            format!("{pname} menggunakan Kartu Bebas Penjara! Kartu dikembalikan ke deck & silakan kocok dadu."),
+            format!("{pname} menggunakan Kartu Bebas Penjara. Kartunya kembali ke dek, silakan kocok dadu."),
         );
         Ok(())
     }
@@ -784,13 +784,13 @@ impl GameState {
             self.push_log(
                 "money",
                 format!(
-                    "{pname} menyelesaikan putaran pertama & menerima gaji Rp 2.000k! Sekarang sudah boleh membeli tanah."
+                    "{pname} menyelesaikan putaran pertama dan menerima gaji Rp 2.000k. Sekarang sudah boleh membeli tanah."
                 ),
             );
         } else {
             self.push_log(
                 "money",
-                format!("{pname} melewati MULAI dan menerima gaji Rp 2.000k."),
+                format!("{pname} melewati Mulai dan menerima gaji Rp 2.000k."),
             );
         }
     }
@@ -899,7 +899,7 @@ impl GameState {
             self.push_log(
                 "pemutihan",
                 format!(
-                    "{pname} menggunakan Kartu Pemutihan Pajak! Kewajiban {} ({}) DIBATALKAN.",
+                    "{pname} menggunakan Kartu Pemutihan Pajak. Kewajiban {} ({}) dibatalkan.",
                     format_rp(tax.amount),
                     tax.reason
                 ),
@@ -947,7 +947,7 @@ impl GameState {
             self.push_log(
                 "parkir",
                 format!(
-                    "TUKANG PARKIR MENDADAK di {tile_name}! {pname} bayar {} — \"{quip}\"",
+                    "Tukang parkir mendadak di {tile_name}. {pname} bayar {}. \"{quip}\"",
                     format_rp(paid)
                 ),
             );
@@ -980,7 +980,7 @@ impl GameState {
 
         match tile.kind {
             TileKind::Start => {
-                self.push_log("info", format!("{pname} mendarat di petak MULAI."));
+                self.push_log("info", format!("{pname} mendarat di petak Mulai."));
                 self.finish_move_phase();
             }
             TileKind::Jail => {
@@ -1001,7 +1001,7 @@ impl GameState {
                     self.push_log(
                         "bonus",
                         format!(
-                            "{pname} mendarat di PETAK BONUS! Terima Pot {} + 1× Tiket Upgrade Rumah/Hotel GRATIS!",
+                            "{pname} mendarat di Petak Bonus. Terima pot {} dan 1 tiket upgrade rumah/hotel gratis.",
                             format_rp(reward)
                         ),
                     );
@@ -1009,7 +1009,7 @@ impl GameState {
                     self.push_log(
                         "bonus",
                         format!(
-                            "{pname} mendarat di PETAK BONUS! Terima Pot {} (belum punya 1 set warna lengkap untuk tiket upgrade gratis).",
+                            "{pname} mendarat di Petak Bonus. Terima pot {} (belum punya 1 set warna lengkap untuk tiket upgrade gratis).",
                             format_rp(reward)
                         ),
                     );
@@ -1025,7 +1025,7 @@ impl GameState {
                 self.push_log(
                     "sabang",
                     format!(
-                        "{pname} tiba di SABANG (Pulau Weh)! Wajib membayar Tiket Kapal {} ke Bank (masuk ke Pot Bonus).",
+                        "{pname} tiba di Sabang, Pulau Weh. Wajib membayar tiket kapal {} (masuk ke Pot Bonus).",
                         format_rp(ferry_ticket)
                     ),
                 );
@@ -1069,7 +1069,7 @@ impl GameState {
                             self.push_log(
                                 "info",
                                 format!(
-                                    "{pname} mendarat di {} — belum menyelesaikan 1 putaran (gajian pertama), tanah dilewati.",
+                                    "{pname} mendarat di {}, belum menyelesaikan 1 putaran, jadi tanah dilewati.",
                                     tile.name
                                 ),
                             );
@@ -1079,7 +1079,7 @@ impl GameState {
                         self.push_log(
                             "info",
                             format!(
-                                "{pname} mendarat di {} (harga {}). Beli atau wajib dilelang!",
+                                "{pname} mendarat di {} (harga {}). Beli atau wajib dilelang.",
                                 tile.name,
                                 format_rp(self.effective_buy_price(player_id, tile_id))
                             ),
@@ -1111,7 +1111,7 @@ impl GameState {
                             self.push_log(
                                 "penghitaman",
                                 format!(
-                                    "Properti {owner_name} ({}) sedang MATI LAMPU! {pname} bebas sewa.",
+                                    "Properti {owner_name} ({}) sedang mati lampu. {pname} bebas sewa.",
                                     tile.name
                                 ),
                             );
@@ -1123,7 +1123,7 @@ impl GameState {
                             self.push_log(
                                 "penghitaman",
                                 format!(
-                                    "{} sedang JALAN RUSAK (sisa {} putaran)! {pname} bebas sewa.",
+                                    "{} jalannya rusak, sisa {} putaran. {pname} bebas sewa.",
                                     tile.name, state.broken_road_turns
                                 ),
                             );
@@ -1138,7 +1138,7 @@ impl GameState {
                             self.push_log(
                                 "penghitaman",
                                 format!(
-                                    "Efek MEMULIAKAN TAMU aktif! {owner_name} justru harus membayar {} kepada tamunya {pname} di {}!",
+                                    "Efek Memuliakan Tamu aktif. {owner_name} justru harus membayar {} kepada tamunya {pname} di {}.",
                                     format_rp(normal_rent),
                                     tile.name
                                 ),
@@ -1163,7 +1163,7 @@ impl GameState {
                             self.push_log(
                                 "pemutihan",
                                 format!(
-                                    "Efek ORANG DALAM aktif! {pname} bebas sewa saat singgah di {} milik {owner_name}!",
+                                    "Efek Orang Dalam aktif. {pname} bebas sewa saat singgah di {} milik {owner_name}.",
                                     tile.name
                                 ),
                             );
@@ -1174,14 +1174,14 @@ impl GameState {
                         // 5. Sewa normal (sudah termasuk 2x jika Harga Tanah Naik aktif)
                         let rent = self.calculate_rent(tile_id, owner_id, dice_total);
                         let boost_tag = if state.double_rent_turns > 0 {
-                            " (Harga Tanah Naik 2×!)"
+                            " (harga tanah naik 2×)"
                         } else {
                             ""
                         };
                         self.push_log(
                             "money",
                             format!(
-                                "{pname} mendarat di {} milik {owner_name} — sewa {}{boost_tag}.",
+                                "{pname} mendarat di {} milik {owner_name}, sewa {}{boost_tag}.",
                                 tile.name,
                                 format_rp(rent)
                             ),
@@ -1329,26 +1329,26 @@ impl GameState {
             // ================= 17 PEMUTIHAN =================
             CardEffect::PemutihanPajak => {
                 self.players[player_id].tax_waiver_cards += 1;
-                result_note = "Kartu disimpan di inventaris! Bisa dipakai saat kena pajak.".into();
+                result_note = "Kartu disimpan di inventaris. Bisa dipakai saat kena pajak.".into();
             }
             CardEffect::PulangKampung => {
                 let old_pos = self.players[player_id].position;
                 self.players[player_id].position = START_TILE;
                 self.record_move(player_id, old_pos, START_TILE, false);
                 self.grant_start_payday(player_id);
-                result_note = "Berpindah ke petak MULAI dan menerima gaji Rp 2.000k!".into();
+                result_note = "Berpindah ke petak Mulai dan menerima gaji Rp 2.000k.".into();
             }
             CardEffect::OrangDalam => {
                 // 2 => tetap aktif saat giliran sendiri berikutnya (berkurang 1 di awal giliran berikut -> 1)
                 self.players[player_id].orang_dalam_turns = 2;
-                result_note = "Bebas sewa aktif untuk properti lawan berikutnya!".into();
+                result_note = "Bebas sewa aktif untuk properti lawan berikutnya.".into();
             }
             CardEffect::RezekiAnakSoleh => {
                 let steps = ((cfg.rezeki_max - cfg.rezeki_min) / cfg.rezeki_step).max(0) as u64;
                 let pick = rand::thread_rng().gen_range(0..=steps) as i64;
                 let amount = cfg.rezeki_min + pick * cfg.rezeki_step;
                 self.players[player_id].cash += amount;
-                result_note = format!("Alhamdulillah! Terima {} dari Bank.", format_rp(amount));
+                result_note = format!("Alhamdulillah. Terima {} dari Bank.", format_rp(amount));
             }
             CardEffect::SantunanPemerintah => {
                 self.players[player_id].cash += cfg.santunan_pemerintah;
@@ -1372,7 +1372,7 @@ impl GameState {
                 if owned.is_empty() {
                     self.players[player_id].cash += cfg.investasi_fallback;
                     result_note = format!(
-                        "Belum memiliki properti — terima dana investasi dasar {} dari Bank.",
+                        "Belum memiliki properti, terima dana investasi dasar {} dari Bank.",
                         format_rp(cfg.investasi_fallback)
                     );
                 } else {
@@ -1382,7 +1382,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 properti milikmu untuk menerima dividen 2× lipat sewanya!"
+                        prompt: "Pilih 1 properti milikmu untuk menerima dividen 2× lipat sewanya."
                             .into(),
                         target_kind: CardTargetKind::Property,
                         valid_targets: owned,
@@ -1392,7 +1392,7 @@ impl GameState {
             CardEffect::DiskonBeliTanah => {
                 self.players[player_id].land_discount_pct = cfg.diskon_beli_tanah_pct;
                 result_note = format!(
-                    "Diskon {}% aktif untuk pembelian 1 properti kosong berikutnya!",
+                    "Diskon {}% aktif untuk pembelian 1 properti kosong berikutnya.",
                     cfg.diskon_beli_tanah_pct
                 );
             }
@@ -1402,7 +1402,7 @@ impl GameState {
                     self.players[player_id].free_upgrades =
                         self.players[player_id].free_upgrades.saturating_add(1);
                     result_note =
-                        "Belum ada set warna siap bangun — 1× Tiket Renovasi Gratis disimpan di inventaris!"
+                        "Belum ada set warna siap bangun, 1× Tiket Renovasi Gratis disimpan di inventaris."
                             .into();
                 } else {
                     needs_choice = Some(CardChoiceState {
@@ -1411,7 +1411,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 properti yang memenuhi syarat untuk dibangun GRATIS!"
+                        prompt: "Pilih 1 properti yang memenuhi syarat untuk dibangun gratis."
                             .into(),
                         target_kind: CardTargetKind::Property,
                         valid_targets: buildable,
@@ -1423,7 +1423,7 @@ impl GameState {
                 if owned.is_empty() {
                     self.players[player_id].cash += cfg.harga_tanah_naik_fallback;
                     result_note = format!(
-                        "Belum memiliki properti — terima kompensasi pasar {}.",
+                        "Belum memiliki properti, terima kompensasi pasar {}.",
                         format_rp(cfg.harga_tanah_naik_fallback)
                     );
                 } else {
@@ -1433,7 +1433,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 properti milikmu agar sewanya naik 2× hingga giliranmu berikutnya!"
+                        prompt: "Pilih 1 properti milikmu agar sewanya naik 2× hingga giliranmu berikutnya."
                             .into(),
                         target_kind: CardTargetKind::Property,
                         valid_targets: owned,
@@ -1446,11 +1446,11 @@ impl GameState {
             }
             CardEffect::GotongRoyong => {
                 let total = self.collect_from_all_others(player_id, cfg.gotong_royong_per_player);
-                result_note = format!("Total terkumpul {} dari semua pemain lain!", format_rp(total));
+                result_note = format!("Total terkumpul {} dari semua pemain lain.", format_rp(total));
             }
             CardEffect::Kenduri => {
                 let total = self.collect_from_all_others(player_id, cfg.kenduri_per_player);
-                result_note = format!("Total iuran kenduri {} diterima!", format_rp(total));
+                result_note = format!("Total iuran kenduri {} diterima.", format_rp(total));
             }
             CardEffect::SantetOrang => {
                 let others: Vec<usize> = self
@@ -1468,7 +1468,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 pemain lawan yang akan melewatkan 1 giliran berikutnya!"
+                        prompt: "Pilih 1 pemain lawan yang akan melewatkan 1 giliran berikutnya."
                             .into(),
                         target_kind: CardTargetKind::Player,
                         valid_targets: others,
@@ -1487,7 +1487,7 @@ impl GameState {
             }
             CardEffect::BebasPenjara => {
                 self.players[player_id].jail_free_cards += 1;
-                result_note = "Kartu Bebas Penjara disimpan di inventaris!".into();
+                result_note = "Kartu Bebas Penjara disimpan di inventaris.".into();
             }
             CardEffect::MalaikatPenolong => {
                 let jailed: Vec<usize> = self
@@ -1499,7 +1499,7 @@ impl GameState {
                 if jailed.is_empty() {
                     self.players[player_id].cash += cfg.malaikat_penolong_fallback;
                     result_note = format!(
-                        "Tidak ada pemain di Penjara — terima hadiah kebaikan {} dari Bank!",
+                        "Tidak ada pemain di Penjara, terima hadiah kebaikan {} dari Bank.",
                         format_rp(cfg.malaikat_penolong_fallback)
                     );
                 } else {
@@ -1509,7 +1509,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 pemain di Penjara untuk dibebaskan secara gratis!".into(),
+                        prompt: "Pilih 1 pemain di Penjara untuk dibebaskan secara gratis.".into(),
                         target_kind: CardTargetKind::Player,
                         valid_targets: jailed,
                     });
@@ -1552,14 +1552,14 @@ impl GameState {
             CardEffect::MemuliakanTamu => {
                 self.players[player_id].memuliakan_tamu_active = true;
                 result_note =
-                    "Tamu berikutnya yang singgah di propertimu akan kamu bayar sebesar sewa normal!"
+                    "Tamu berikutnya yang singgah di propertimu akan kamu bayar sebesar sewa normal."
                         .into();
             }
             CardEffect::GempaBumi => {
                 let owned = self.owned_tiles_of(player_id);
                 if owned.is_empty() {
                     result_note = format!(
-                        "Belum memiliki properti — bayar biaya tanggap darurat {} ke Bank.",
+                        "Belum memiliki properti, bayar biaya tanggap darurat {} ke Bank.",
                         format_rp(cfg.gempa_fallback)
                     );
                     self.charge_player(
@@ -1576,7 +1576,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 properti milikmu yang terdampak Gempa Bumi (turun 1 tingkat, atau kembali ke Bank jika tanah kosong)!"
+                        prompt: "Pilih 1 properti milikmu yang terdampak Gempa Bumi (turun 1 tingkat, atau kembali ke Bank jika tanah kosong)."
                             .into(),
                         target_kind: CardTargetKind::Property,
                         valid_targets: owned,
@@ -1586,7 +1586,7 @@ impl GameState {
             CardEffect::MatiLampu => {
                 self.players[player_id].mati_lampu_turns = cfg.mati_lampu_rounds;
                 result_note = format!(
-                    "Semua propertimu tidak menghasilkan sewa selama {} putaran penuh!",
+                    "Semua propertimu tidak menghasilkan sewa selama {} putaran penuh.",
                     cfg.mati_lampu_rounds
                 );
             }
@@ -1607,7 +1607,7 @@ impl GameState {
                 let roll = rand::thread_rng().gen_range(1..=6) as i64;
                 let fine = roll * cfg.razia_per_die_pip;
                 result_note = format!(
-                    "Dadu Razia keluar angka {roll} → bayar denda {} ke Bank!",
+                    "Dadu Razia keluar angka {roll}, bayar denda {} ke Bank.",
                     format_rp(fine)
                 );
                 self.charge_player(player_id, Creditor::Bank, fine, card.title.clone(), true);
@@ -1625,7 +1625,7 @@ impl GameState {
                 };
                 if candidates.is_empty() {
                     result_note = format!(
-                        "Belum memiliki properti — bayar biaya relokasi {} ke Bank.",
+                        "Belum memiliki properti, bayar biaya relokasi {} ke Bank.",
                         format_rp(cfg.gusur_fallback)
                     );
                     self.charge_player(
@@ -1642,7 +1642,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 properti milikmu yang Kena Gusur (seluruh bangunan diratakan menjadi tanah kosong)!"
+                        prompt: "Pilih 1 properti milikmu yang Kena Gusur (seluruh bangunan diratakan menjadi tanah kosong)."
                             .into(),
                         target_kind: CardTargetKind::Property,
                         valid_targets: candidates,
@@ -1665,7 +1665,7 @@ impl GameState {
                         self.players[player_id].cash -= amount;
                         self.players[pid].cash += amount;
                         result_note = format!(
-                            "Transfer {}% kas ({}) kepada {target_name}!",
+                            "Transfer {}% kas ({}) kepada {target_name}.",
                             cfg.menyantuni_miskin_pct,
                             format_rp(amount)
                         );
@@ -1680,7 +1680,7 @@ impl GameState {
                 self.players[player_id].skip_turns =
                     self.players[player_id].skip_turns.saturating_add(1);
                 result_note = format!(
-                    "Bayar biaya administrasi {} ke Bank dan lewatkan 1 giliran berikutnya!",
+                    "Bayar biaya administrasi {} ke Bank dan lewatkan 1 giliran berikutnya.",
                     format_rp(cfg.berkas_hilang_fee)
                 );
                 self.charge_player(
@@ -1704,14 +1704,14 @@ impl GameState {
                     cfg.pajak_mendadak_fallback
                 };
                 result_note = format!(
-                    "Tagihan pajak aset {}% sebesar {}!",
+                    "Tagihan pajak aset {}% sebesar {}.",
                     cfg.pajak_mendadak_pct,
                     format_rp(tax_amt)
                 );
                 self.push_log(
                     log_kind,
                     format!(
-                        "{pname} menarik [{}] \"{}\": {result_note}",
+                        "{pname} menarik kartu {} \"{}\": {result_note}",
                         card.deck.label(),
                         card.title
                     ),
@@ -1735,7 +1735,7 @@ impl GameState {
                     .collect();
                 if built.is_empty() {
                     result_note = format!(
-                        "Belum memiliki bangunan rumah/hotel — bayar biaya pemadam {} ke Bank.",
+                        "Belum memiliki bangunan rumah/hotel, bayar biaya pemadam {} ke Bank.",
                         format_rp(cfg.kebakaran_fallback)
                     );
                     self.charge_player(
@@ -1752,7 +1752,7 @@ impl GameState {
                         card_title: card.title.clone(),
                         card_icon: card.icon.clone(),
                         effect: card.effect,
-                        prompt: "Pilih 1 properti berbangunan milikmu yang terdampak Kebakaran (turun 1 tingkat)!"
+                        prompt: "Pilih 1 properti berbangunan milikmu yang terdampak Kebakaran (turun 1 tingkat)."
                             .into(),
                         target_kind: CardTargetKind::Property,
                         valid_targets: built,
@@ -1763,7 +1763,7 @@ impl GameState {
                 let owned = self.owned_tiles_of(player_id);
                 if owned.is_empty() {
                     result_note = format!(
-                        "Belum memiliki properti — bayar iuran perbaikan jalan {} ke Bank.",
+                        "Belum memiliki properti, bayar iuran perbaikan jalan {} ke Bank.",
                         format_rp(cfg.jalan_rusak_fallback)
                     );
                     self.charge_player(
@@ -1781,7 +1781,7 @@ impl GameState {
                         card_icon: card.icon.clone(),
                         effect: card.effect,
                         prompt: format!(
-                            "Pilih 1 properti milikmu yang Jalan Rusak (tidak menghasilkan sewa selama {} putaran)!",
+                            "Pilih 1 properti milikmu yang Jalan Rusak (tidak menghasilkan sewa selama {} putaran).",
                             cfg.jalan_rusak_rounds
                         ),
                         target_kind: CardTargetKind::Property,
@@ -1794,7 +1794,7 @@ impl GameState {
                 if let Some(nid) = next_p {
                     let next_name = self.players[nid].name.clone();
                     result_note = format!(
-                        "Salah transfer {} kepada {next_name}!",
+                        "Salah transfer {} kepada {next_name}.",
                         format_rp(cfg.salah_transfer_amount)
                     );
                     self.charge_player(
@@ -1814,7 +1814,7 @@ impl GameState {
                     / 100;
                 let fine = (raw / 10_000) * 10_000;
                 result_note = format!(
-                    "Bayar denda {}% uang tunai ({}) ke Bank!",
+                    "Bayar denda {}% uang tunai ({}) ke Bank.",
                     cfg.bangkrut_mendadak_pct,
                     format_rp(fine)
                 );
@@ -1852,7 +1852,7 @@ impl GameState {
             self.push_log(
                 log_kind,
                 format!(
-                    "{pname} menarik [{}] \"{}\": {prompt_copy}",
+                    "{pname} menarik kartu {} \"{}\": {prompt_copy}",
                     card.deck.label(),
                     card.title
                 ),
@@ -1863,7 +1863,7 @@ impl GameState {
             self.push_log(
                 log_kind,
                 format!(
-                    "{pname} menarik [{}] \"{}\": {result_note}",
+                    "{pname} menarik kartu {} \"{}\": {result_note}",
                     card.deck.label(),
                     card.title
                 ),
@@ -1914,7 +1914,7 @@ impl GameState {
                 self.players[player_id].cash += payout;
                 let tname = self.board[target_id].name.clone();
                 note = format!(
-                    "{pname} memilih {tname} untuk Investasi Berhasil — terima 2× sewa ({}) dari Bank!",
+                    "{pname} memilih {tname} untuk Investasi Berhasil, terima 2× sewa ({}) dari Bank.",
                     format_rp(payout)
                 );
             }
@@ -1926,13 +1926,13 @@ impl GameState {
                 } else {
                     format!("Rumah ke-{}", self.tile_states[target_id].houses)
                 };
-                note = format!("{pname} memakai Renovasi Gratis membangun {bld} di {tname}!");
+                note = format!("{pname} memakai Renovasi Gratis membangun {bld} di {tname}.");
             }
             CardEffect::HargaTanahNaik => {
                 self.tile_states[target_id].double_rent_turns = 1;
                 let tname = self.board[target_id].name.clone();
                 note = format!(
-                    "{pname} menaikkan sewa {tname} menjadi 2× lipat hingga giliran berikutnya!"
+                    "{pname} menaikkan sewa {tname} menjadi 2× lipat hingga giliran berikutnya."
                 );
             }
             CardEffect::SantetOrang => {
@@ -1940,7 +1940,7 @@ impl GameState {
                     self.players[target_id].skip_turns.saturating_add(1);
                 let tname = self.players[target_id].name.clone();
                 note = format!(
-                    "{pname} menggunakan Santet Orang kepada {tname}! {tname} melewatkan 1 giliran berikutnya."
+                    "{pname} menggunakan Santet Orang kepada {tname}. {tname} melewatkan 1 giliran berikutnya."
                 );
             }
             CardEffect::MalaikatPenolong => {
@@ -1948,7 +1948,7 @@ impl GameState {
                 self.players[target_id].jail_turns = 0;
                 let tname = self.players[target_id].name.clone();
                 note = format!(
-                    "{pname} membebaskan {tname} dari Penjara secara gratis!"
+                    "{pname} membebaskan {tname} dari Penjara secara gratis."
                 );
             }
             CardEffect::GempaBumi => {
@@ -1957,7 +1957,7 @@ impl GameState {
                 if h > 0 {
                     self.tile_states[target_id].houses -= 1;
                     note = format!(
-                        "Gempa Bumi menurunkan 1 tingkat bangunan di {tname} milik {pname}!"
+                        "Gempa Bumi menurunkan 1 tingkat bangunan di {tname} milik {pname}."
                     );
                 } else {
                     self.tile_states[target_id].owner = None;
@@ -1965,7 +1965,7 @@ impl GameState {
                     self.tile_states[target_id].double_rent_turns = 0;
                     self.tile_states[target_id].broken_road_turns = 0;
                     note = format!(
-                        "Gempa Bumi! {tname} (tanah kosong) dikembalikan ke Bank dan kini bebas dibeli pemain lain!"
+                        "Gempa Bumi. {tname} (tanah kosong) dikembalikan ke Bank dan kini bebas dibeli pemain lain."
                     );
                 }
             }
@@ -1973,7 +1973,7 @@ impl GameState {
                 let tname = self.board[target_id].name.clone();
                 self.tile_states[target_id].houses = 0;
                 note = format!(
-                    "Kena Gusur! Seluruh bangunan di {tname} dihapus dan kembali menjadi tanah kosong."
+                    "Kena Gusur. Seluruh bangunan di {tname} dihapus dan kembali menjadi tanah kosong."
                 );
             }
             CardEffect::KebakaranRumah => {
@@ -1982,13 +1982,13 @@ impl GameState {
                 if h > 0 {
                     self.tile_states[target_id].houses -= 1;
                 }
-                note = format!("Kebakaran Rumah! 1 tingkat bangunan di {tname} hangus terbakar.");
+                note = format!("Kebakaran Rumah. 1 tingkat bangunan di {tname} hangus terbakar.");
             }
             CardEffect::JalanRusak => {
                 let tname = self.board[target_id].name.clone();
                 self.tile_states[target_id].broken_road_turns = cfg.jalan_rusak_rounds;
                 note = format!(
-                    "Jalan Rusak di {tname}! Properti ini tidak menghasilkan sewa selama {} putaran penuh.",
+                    "Jalan Rusak di {tname}. Properti ini tidak menghasilkan sewa selama {} putaran penuh.",
                     cfg.jalan_rusak_rounds
                 );
             }
@@ -2077,7 +2077,7 @@ impl GameState {
             return Err("Bukan giliran kamu.".into());
         }
         if self.players[player_id].laps_completed == 0 {
-            return Err("Selesaikan minimal 1 putaran (gajian di MULAI) sebelum membeli tanah.".into());
+            return Err("Selesaikan minimal 1 putaran (gajian di Mulai) sebelum membeli tanah.".into());
         }
         let price = self.effective_buy_price(player_id, tile_id);
         if self.players[player_id].cash < price {
@@ -2097,7 +2097,7 @@ impl GameState {
             self.push_log(
                 "pemutihan",
                 format!(
-                    "{pname} membeli {tname} dengan Diskon {used_discount}% seharga {}!",
+                    "{pname} membeli {tname} dengan diskon {used_discount}% seharga {}.",
                     format_rp(price)
                 ),
             );
@@ -2127,7 +2127,7 @@ impl GameState {
         self.push_log(
             "info",
             format!(
-                "{tname} tidak dibeli — WAJIB DILELANG! Penawaran mulai dari {}.",
+                "{tname} tidak dibeli dan wajib dilelang. Penawaran mulai dari {}.",
                 format_rp(starting_bid)
             ),
         );
@@ -2172,7 +2172,7 @@ impl GameState {
         self.push_log(
             "info",
             format!(
-                "LELANG SITAAN BANK (DISKON 70%): {} [{}] — Harga normal {}, mulai dari {}!",
+                "Lelang sitaan Bank, diskon 70%: {} ({}). Harga normal {}, mulai dari {}.",
                 pkg.label,
                 names.join(", "),
                 format_rp(pkg.original_value),
@@ -2299,7 +2299,7 @@ impl GameState {
             self.push_log(
                 "money",
                 format!(
-                    "{wname} memenangkan lelang {label} ({} properti) seharga {}!",
+                    "{wname} memenangkan lelang {label} ({} properti) seharga {}.",
                     tile_ids.len(),
                     format_rp(price)
                 ),
@@ -2348,7 +2348,7 @@ impl GameState {
             .unwrap_or(0);
         if current_houses > min_in_group {
             return Err(
-                "Pembangunan harus merata! Bangun dulu di kawasan lain dalam warna yang sama."
+                "Pembangunan harus merata. Bangun dulu di kawasan lain dalam warna yang sama."
                     .into(),
             );
         }
@@ -2387,7 +2387,7 @@ impl GameState {
         if using_free_ticket {
             self.push_log(
                 "bonus",
-                format!("{pname} membangun {building} di {tname} secara GRATIS!"),
+                format!("{pname} membangun {building} di {tname} secara gratis."),
             );
         } else {
             self.push_log(
@@ -2614,7 +2614,7 @@ impl GameState {
         self.push_log(
             "jail",
             format!(
-                "{pname} BANGKRUT! Seluruh aset properti disita oleh Bank untuk dilelang paket sebaris (diskon 70%)."
+                "{pname} bangkrut. Seluruh aset properti disita oleh Bank untuk dilelang paket sebaris (diskon 70%)."
             ),
         );
 
@@ -2649,7 +2649,7 @@ impl GameState {
             };
             self.push_log(
                 "win",
-                format!("{wname} memenangkan Monopoli Banda Aceh karena semua lawan bangkrut!"),
+                format!("{wname} memenangkan Monopoli Banda Aceh karena semua lawan bangkrut."),
             );
             return Ok(());
         }
@@ -2725,7 +2725,7 @@ impl GameState {
                 let cname = self.players[cand].name.clone();
                 self.push_log(
                     "penghitaman",
-                    format!("Giliran {cname} dilewati akibat efek kartu!"),
+                    format!("Giliran {cname} dilewati akibat efek kartu."),
                 );
                 continue;
             }
@@ -2759,7 +2759,7 @@ impl GameState {
             reason: FinishReason::RoundLimit,
         };
         let text = format!(
-            "Ronde {limit} selesai! {} menang dengan kekayaan bersih {}.",
+            "Ronde {limit} selesai. {} menang dengan kekayaan bersih {}.",
             self.players[winner_id].name,
             format_rp(self.net_worth(winner_id))
         );
@@ -2991,7 +2991,7 @@ impl GameState {
         let tname = self.players[trade.to_player].name.clone();
         self.push_log(
             "trade",
-            format!("Trade #{trade_id} disepakati antara {fname} dan {tname}!"),
+            format!("Trade {fname} dan {tname} disepakati."),
         );
         Ok(())
     }
