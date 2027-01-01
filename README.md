@@ -45,6 +45,21 @@ Lalu buka `http://localhost:3000`. Port bisa diganti lewat variabel `PORT`.
   ```
   Buka alamat publiknya lalu buat room dari sana, supaya **Salin Link** ikut memakai alamat itu.
 
+### Lewat NetBird Reverse Proxy
+Teman cukup membuka URL HTTPS-nya, tanpa memasang NetBird. Fitur [NetBird Reverse Proxy](https://docs.netbird.io/manage/reverse-proxy) masih beta; kalau NetBird-nya *self-hosted*, reverse proxy di depannya harus Traefik.
+
+**Sementara (CLI):** aktifkan **Settings → Clients → Peer Expose** di dashboard, jalankan game, lalu:
+```bash
+netbird expose 3000 --with-pin 123456 --with-name-prefix monopoli
+```
+Ganti PIN contoh di atas (harus 6 digit). Alamatnya hilang setelah perintah dihentikan.
+
+**Permanen (dashboard):** pasang NetBird client di mesin yang menjalankan game, lalu buka **Reverse Proxy → Services → Add Service**:
+- Mode **HTTP**, target tipe **Peer**, protokol `http`, port `3000`.
+- **Authentication:** PIN atau password. SSO hanya untuk teman yang punya user di akun NetBird yang sama.
+
+Setelah statusnya `active`, buat room dari URL publik itu. Kalau muncul 502 atau timeout, pastikan firewall host mengizinkan port 3000 dari interface NetBird (`wt0` di Linux).
+
 State permainan hanya disimpan di memori: kalau server dimatikan, room yang sedang berjalan hilang.
 
 ## Pengembangan
