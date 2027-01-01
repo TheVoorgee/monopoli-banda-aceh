@@ -130,51 +130,90 @@
         </div>
       </header>
 
-      <div class="board-viewport" id="boardViewport">
-        <div class="board-slab" id="boardSlab">
-          <div id="boardContainer" class="board-grid">
-            <div class="board-center">
-              <div class="center-inner-frame">
-                <svg class="center-art" viewBox="0 0 480 290" role="img" aria-label="Masjid Raya Baiturrahman"><path class="wall" d="M35 262V112h18v150Z"/><path class="wall" d="M31 112h26v-9h-26Z"/><path class="wall" d="M37 103V84h14v19Z"/><path class="arch" d="M41 146V136Q41 131 44.0 128Q47 131 47 136V146Z"/><path class="arch" d="M41 182V172Q41 167 44.0 164Q47 167 47 172V182Z"/><path class="arch" d="M41 218V208Q41 203 44.0 200Q47 203 47 208V218Z"/><path class="dome" d="M36 84 C32 73 39 67 44 58 C49 67 56 73 52 84Z"/><path class="finial" d="M44 58v-5"/><circle class="finial-dot" cx="44" cy="50" r="3"/><path class="wall" d="M427 262V112h18v150Z"/><path class="wall" d="M423 112h26v-9h-26Z"/><path class="wall" d="M429 103V84h14v19Z"/><path class="arch" d="M433 146V136Q433 131 436.0 128Q439 131 439 136V146Z"/><path class="arch" d="M433 182V172Q433 167 436.0 164Q439 167 439 172V182Z"/><path class="arch" d="M433 218V208Q433 203 436.0 200Q439 203 439 208V218Z"/><path class="dome" d="M428 84 C424 73 431 67 436 58 C441 67 448 73 444 84Z"/><path class="finial" d="M436 58v-5"/><circle class="finial-dot" cx="436" cy="50" r="3"/><path class="wall" d="M84 262V196h312v66Z"/><path class="wall" d="M84 196h312v-7H84Z"/><path class="dome" d="M90 189 C82 169 97 157 108 141 C119 157 134 169 126 189Z"/><path class="finial" d="M108 141v-10"/><circle class="finial-dot" cx="108" cy="128" r="3"/><path class="dome" d="M354 189 C346 169 361 157 372 141 C383 157 398 169 390 189Z"/><path class="finial" d="M372 141v-10"/><circle class="finial-dot" cx="372" cy="128" r="3"/><path class="wall" d="M136 262V172h208v90Z"/><path class="wall" d="M132 172h216v-7H132Z"/><path class="dome" d="M144 165 C134 139 153 124 168 103 C183 124 202 139 192 165Z"/><path class="finial" d="M168 103v-12"/><circle class="finial-dot" cx="168" cy="88" r="3"/><path class="dome" d="M288 165 C278 139 297 124 312 103 C327 124 346 139 336 165Z"/><path class="finial" d="M312 103v-12"/><circle class="finial-dot" cx="312" cy="88" r="3"/><path class="wall" d="M196 262V150l44-26 44 26v112Z"/><path class="wall" d="M208 131h64v-9h-64Z"/><path class="dome" d="M211 122 C199 89 222 71 240 44 C258 71 281 89 269 122Z"/><path class="finial" d="M240 44v-16"/><circle class="finial-dot" cx="240" cy="25" r="3"/><path class="arch" d="M222 262V224Q222 205 240.0 196Q258 205 258 224V262Z"/><circle class="arch" cx="240" cy="172" r="9"/><path class="arch" d="M146 262V230Q146 214 154.0 206Q162 214 162 230V262Z"/><path class="arch" d="M170 262V230Q170 214 178.0 206Q186 214 186 230V262Z"/><path class="arch" d="M294 262V230Q294 214 302.0 206Q310 214 310 230V262Z"/><path class="arch" d="M318 262V230Q318 214 326.0 206Q334 214 334 230V262Z"/><path class="arch" d="M92 262V235Q92 222 99.0 216Q106 222 106 235V262Z"/><path class="arch" d="M113 262V235Q113 222 120.0 216Q127 222 127 235V262Z"/><path class="arch" d="M351 262V235Q351 222 358.0 216Q365 222 365 235V262Z"/><path class="arch" d="M372 262V235Q372 222 379.0 216Q386 222 386 235V262Z"/><path class="ground" d="M14 262h452"/><path class="water" d="M150 272h180M176 279h128M206 286h68"/></svg>
-                <div class="center-plaque">
-                  <div class="plaque-main">Monopoli</div>
-                  <div class="plaque-sub">Banda Aceh</div>
-                </div>
-                <div class="deck-stack deck-pemutihan" id="deckPemutihanEl" title="Kartu Pemutihan, membawa untung">
-                  <div class="deck-slice s1"></div>
-                  <div class="deck-slice s2"></div>
-                  <div class="deck-top">
-                    <svg class="deck-motif" viewBox="0 0 100 88" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 84V42C8 29 26 28 34 20C41 13 46 9 50 3C54 9 59 13 66 20C74 28 92 29 92 42V84Z"/><path d="M18 84V46C18 36 33 35 40 28C45 23 48 20 50 16C52 20 55 23 60 28C67 35 82 36 82 46V84Z"/><path d="M50 32C43 38 43 45 50 51C57 45 57 38 50 32ZM33 58C27 63 27 71 33 77C39 71 39 63 33 58ZM67 58C61 63 61 71 67 77C73 71 73 63 67 58Z"/><path d="M50 51V84M18 55H82"/></svg>
-                    <div class="deck-title">Pemutihan</div>
-                    <div class="deck-count"><span id="deckPemutihanCount">17</span> kartu</div>
+      <div class="board-slot" id="boardSlot">
+        <div class="board-viewport" id="boardViewport">
+          <div class="board-slab" id="boardSlab">
+            <div id="boardContainer" class="board-grid">
+              <div class="board-center">
+                <div class="center-inner-frame">
+                  <svg class="center-art" viewBox="0 0 480 290" role="img" aria-label="Pinto Aceh">
+                    <!-- Sayap & pilar luar khas gerbang Pinto Aceh -->
+                    <path class="wall" d="M74 262V172c0-20 18-24 34-34 10-6 18-16 24-28h216c6 12 14 22 24 28 16 10 34 14 34 34v90Z"/>
+                    <!-- Tubuh utama Pinto Aceh: lengkungan berundak khas -->
+                    <path class="wall" d="M108 262V162c0-32 42-34 66-56 22-20 42-42 66-66 24 24 44 46 66 66 24 22 66 24 66 56v100Z"/>
+                    <!-- Bingkai lengkung kedua (dalam) -->
+                    <path class="arch-frame" d="M132 262V168c0-24 34-26 54-44 18-16 34-34 54-54 20 20 36 38 54 54 20 18 54 20 54 44v94Z"/>
+                    <!-- Mahkota & puncak meruncing Pinto Aceh -->
+                    <path class="dome" d="M240 16c9 14 20 24 32 34-10 4-21 7-32 7s-22-3-32-7c12-10 23-20 32-34Z"/>
+                    <path class="finial" d="M240 16V8"/>
+                    <circle class="finial-dot" cx="240" cy="7" r="4"/>
+                    <!-- Ornamen pucuk & sulur emas di bahu kiri-kanan -->
+                    <path class="gold-line" d="M148 162c18-8 34-18 50-34 14-14 26-28 42-44 16 16 28 30 42 44 16 16 32 26 50 34"/>
+                    <path class="ornament" d="M240 94c-14 12-14 28 0 40 14-12 14-28 0-40Z"/>
+                    <circle class="finial-dot" cx="240" cy="114" r="4"/>
+                    <!-- Motif kerawang bungong kiri & kanan -->
+                    <path class="ornament" d="M174 164c-12 10-12 24 0 34 12-10 12-24 0-34Z"/>
+                    <path class="ornament" d="M306 164c-12 10-12 24 0 34 12-10 12-24 0-34Z"/>
+                    <circle class="finial-dot" cx="174" cy="181" r="3"/>
+                    <circle class="finial-dot" cx="306" cy="181" r="3"/>
+                    <!-- Ornamen lengkung pilar luar kiri & kanan -->
+                    <path class="arch" d="M88 262v-54q0-14 12-20 12 6 12 20v54Z"/>
+                    <path class="arch" d="M368 262v-54q0-14 12-20 12 6 12 20v54Z"/>
+                    <path class="gold-line" d="M74 176h34M372 176h34"/>
+                    <circle class="finial-dot" cx="100" cy="156" r="3.5"/>
+                    <circle class="finial-dot" cx="380" cy="156" r="3.5"/>
+                    <!-- Relung gerbang utama Pinto Aceh di tengah -->
+                    <path class="dome" d="M196 262v-58c0-24 22-32 44-46 22 14 44 22 44 46v58Z"/>
+                    <path class="arch" d="M208 262v-52c0-18 16-24 32-35 16 11 32 17 32 35v52Z"/>
+                    <!-- Detail daun pintu & garis emas -->
+                    <path class="gold-line" d="M240 175v87M208 214h64"/>
+                    <circle class="finial-dot" cx="231" cy="228" r="2.5"/>
+                    <circle class="finial-dot" cx="249" cy="228" r="2.5"/>
+                    <!-- Landasan tangga & riak air taman Putroe Phang -->
+                    <path class="wall" d="M56 262h368v8H56Z"/>
+                    <path class="ground" d="M28 270h424"/>
+                    <path class="water" d="M142 279h196M178 286h124"/>
+                  </svg>
+                  <div class="center-plaque">
+                    <div class="plaque-main">Monopoli</div>
+                    <div class="plaque-sub">Banda Aceh</div>
                   </div>
-                </div>
-                <div class="dice-cluster" id="diceCluster">
-                  <div class="die-holder"><div class="die-ground-shadow"></div><div class="die-cube" id="die1"></div></div>
-                  <div class="die-holder"><div class="die-ground-shadow"></div><div class="die-cube" id="die2"></div></div>
-                </div>
-                <div class="deck-stack deck-penghitaman" id="deckPenghitamanEl" title="Kartu Penghitaman, membawa musibah">
-                  <div class="deck-slice s1"></div>
-                  <div class="deck-slice s2"></div>
-                  <div class="deck-top">
-                    <svg class="deck-motif" viewBox="0 0 100 88" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 84V42C8 29 26 28 34 20C41 13 46 9 50 3C54 9 59 13 66 20C74 28 92 29 92 42V84Z"/><path d="M18 84V46C18 36 33 35 40 28C45 23 48 20 50 16C52 20 55 23 60 28C67 35 82 36 82 46V84Z"/><path d="M50 32C43 38 43 45 50 51C57 45 57 38 50 32ZM33 58C27 63 27 71 33 77C39 71 39 63 33 58ZM67 58C61 63 61 71 67 77C73 71 73 63 67 58Z"/><path d="M50 51V84M18 55H82"/></svg>
-                    <div class="deck-title">Penghitaman</div>
-                    <div class="deck-count"><span id="deckPenghitamanCount">17</span> kartu</div>
+                  <div class="deck-stack deck-pemutihan" id="deckPemutihanEl" title="Kartu Pemutihan, membawa untung">
+                    <div class="deck-slice s1"></div>
+                    <div class="deck-slice s2"></div>
+                    <div class="deck-top">
+                      <svg class="deck-motif" viewBox="0 0 100 88" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 84V42C8 29 26 28 34 20C41 13 46 9 50 3C54 9 59 13 66 20C74 28 92 29 92 42V84Z"/><path d="M18 84V46C18 36 33 35 40 28C45 23 48 20 50 16C52 20 55 23 60 28C67 35 82 36 82 46V84Z"/><path d="M50 32C43 38 43 45 50 51C57 45 57 38 50 32ZM33 58C27 63 27 71 33 77C39 71 39 63 33 58ZM67 58C61 63 61 71 67 77C73 71 73 63 67 58Z"/><path d="M50 51V84M18 55H82"/></svg>
+                      <div class="deck-title">Pemutihan</div>
+                      <div class="deck-count"><span id="deckPemutihanCount">17</span> kartu</div>
+                    </div>
                   </div>
+                  <div class="dice-cluster" id="diceCluster">
+                    <div class="die-holder"><div class="die-ground-shadow"></div><div class="die-cube" id="die1"></div></div>
+                    <div class="die-holder"><div class="die-ground-shadow"></div><div class="die-cube" id="die2"></div></div>
+                  </div>
+                  <div class="deck-stack deck-penghitaman" id="deckPenghitamanEl" title="Kartu Penghitaman, membawa musibah">
+                    <div class="deck-slice s1"></div>
+                    <div class="deck-slice s2"></div>
+                    <div class="deck-top">
+                      <svg class="deck-motif" viewBox="0 0 100 88" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 84V42C8 29 26 28 34 20C41 13 46 9 50 3C54 9 59 13 66 20C74 28 92 29 92 42V84Z"/><path d="M18 84V46C18 36 33 35 40 28C45 23 48 20 50 16C52 20 55 23 60 28C67 35 82 36 82 46V84Z"/><path d="M50 32C43 38 43 45 50 51C57 45 57 38 50 32ZM33 58C27 63 27 71 33 77C39 71 39 63 33 58ZM67 58C61 63 61 71 67 77C73 71 73 63 67 58Z"/><path d="M50 51V84M18 55H82"/></svg>
+                      <div class="deck-title">Penghitaman</div>
+                      <div class="deck-count"><span id="deckPenghitamanCount">17</span> kartu</div>
+                    </div>
+                  </div>
+                  <div id="centerStatusPill" class="center-status-pill"></div>
                 </div>
-                <div id="centerStatusPill" class="center-status-pill"></div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Kartu hak milik, tampil di tengah papan -->
+      <!-- Kartu hak milik, tampil di kiri papan agar tidak menutupi board -->
       <aside id="propertyDrawer" class="property-drawer hidden" aria-label="Detail petak">
         <div id="propertyDrawerContent"></div>
       </aside>
 
-      <!-- Giliran dan aksi -->
+      <!-- Giliran dan aksi, tampil di tengah bawah papan -->
       <section id="actionDock" class="action-dock hidden" aria-label="Giliran">
         <div id="hudTopCenter" class="turn-head hidden">
           <span class="live-dot" id="hudTurnDot"></span>
@@ -182,8 +221,10 @@
           <span class="phase-chip" id="hudPhaseChip">Kocok dadu</span>
           <span id="turnClock" class="turn-clock hidden" role="timer" aria-label="Sisa waktu"></span>
         </div>
-        <div id="actionDockLeft" class="action-dock-left"></div>
-        <div id="actionDockRight" class="action-dock-right"></div>
+        <div class="action-dock-body">
+          <div id="actionDockLeft" class="action-dock-left"></div>
+          <div id="actionDockRight" class="action-dock-right"></div>
+        </div>
       </section>
 
       <!-- Pemain dan tawaran trade -->
