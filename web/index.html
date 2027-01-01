@@ -93,19 +93,6 @@
           <div id="lobbyPlayersList" class="lobby-list"></div>
         </div>
 
-        <div class="field">
-          <div class="section-row">
-            <span class="field-label">Lama main</span>
-            <span id="roundLimitLabel" class="field-value">Sampai bangkrut</span>
-          </div>
-          <div class="segmented">
-            <button type="button" class="seg active" data-rounds="0">Bangkrut</button>
-            <button type="button" class="seg" data-rounds="20">20</button>
-            <button type="button" class="seg" data-rounds="35">35</button>
-            <button type="button" class="seg" data-rounds="50">50 ronde</button>
-          </div>
-        </div>
-
         <div class="lobby-cta">
           <p id="lobbyWaitText" class="muted-xs">Nunggu host mulai main</p>
           <button id="btnStartGame" class="btn-primary btn-lg hidden">Mulai main</button>
@@ -193,6 +180,7 @@
           <span class="live-dot" id="hudTurnDot"></span>
           <span id="hudTurnLabel">Giliranmu</span>
           <span class="phase-chip" id="hudPhaseChip">Kocok dadu</span>
+          <span id="turnClock" class="turn-clock hidden" role="timer" aria-label="Sisa waktu"></span>
         </div>
         <div id="actionDockLeft" class="action-dock-left"></div>
         <div id="actionDockRight" class="action-dock-right"></div>
@@ -293,6 +281,40 @@
       </div>
     </div>
 
+    <div id="startModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+      <div class="modal-backdrop" data-close="startModal"></div>
+      <form id="startForm" class="modal-card">
+        <div class="modal-head"><h2 id="startTitle">Mau main sampai kapan?</h2><button type="button" class="icon-btn" data-close="startModal" aria-label="Tutup"><i data-icon="x" data-size="18"></i></button></div>
+
+        <label class="mode-option">
+          <input type="radio" name="mode" value="bankrupt" checked />
+          <span><strong>Sampai bangkrut</strong><span class="muted-xs">Pemain terakhir yang bertahan menang. Biasanya lebih dari 40 ronde.</span></span>
+        </label>
+        <label class="mode-option">
+          <input type="radio" name="mode" value="rounds" />
+          <span><strong>Batas ronde</strong><span class="muted-xs">Kekayaan bersih terbanyak saat ronde habis menang.</span></span>
+        </label>
+        <div class="segmented mode-rounds" role="radiogroup" aria-label="Jumlah ronde">
+          <label class="seg"><input type="radio" name="rounds" value="20" checked />20 ronde</label>
+          <label class="seg"><input type="radio" name="rounds" value="35" />35 ronde</label>
+          <label class="seg"><input type="radio" name="rounds" value="50" />50 ronde</label>
+        </div>
+
+        <fieldset class="field">
+          <legend class="field-label">Waktu untuk tiap keputusan</legend>
+          <div class="segmented">
+            <label class="seg"><input type="radio" name="seconds" value="45" />45 detik</label>
+            <label class="seg"><input type="radio" name="seconds" value="90" checked />90 detik</label>
+            <label class="seg"><input type="radio" name="seconds" value="180" />3 menit</label>
+            <label class="seg"><input type="radio" name="seconds" value="" />Bebas</label>
+          </div>
+          <p class="muted-xs">Kalau waktunya habis, satu langkah dijalankan otomatis</p>
+        </fieldset>
+
+        <div class="modal-foot"><span></span><button type="button" class="btn-quiet" data-close="startModal">Batal</button><button type="submit" class="btn-primary">Mulai main</button></div>
+      </form>
+    </div>
+
     <div id="leaderboardModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
       <div class="modal-backdrop" data-close="leaderboardModal"></div>
       <div class="modal-card">
@@ -307,14 +329,14 @@
         <div class="modal-head"><h2 id="rulesTitle">Cara main</h2><button class="icon-btn" data-close="rulesModal" aria-label="Tutup"><i data-icon="x" data-size="18"></i></button></div>
         <dl class="rules-list">
           <div><dt>Putaran pertama</dt><dd>Tanah baru bisa dibeli setelah kamu lewat Mulai sekali dan terima gaji 2.000k. Sebelum itu, tanah kosong dilewati saja.</dd></div>
-          <div><dt>Beli, lelang, dan trade</dt><dd>Tanah kosong yang tidak kamu beli langsung dilelang. Tanah milik orang lain hanya bisa didapat lewat trade.</dd></div>
+          <div><dt>Beli, lelang, dan trade</dt><dd>Tanah kosong yang tidak kamu beli langsung dilelang. Tanah milik orang lain hanya bisa didapat lewat trade. Bot juga bisa menawarimu.</dd></div>
           <div><dt>Rumah dan hotel</dt><dd>Kumpulkan satu set warna, lalu bangun merata sampai hotel kapan saja di giliranmu, kecuali saat di Penjara.</dd></div>
           <div><dt>Petak Bonus, kiri atas</dt><dd>Ambil seluruh Pot Bonus, minimal 500k. Kalau sudah punya satu set warna, dapat satu upgrade gratis.</dd></div>
           <div><dt>Sabang, kanan atas</dt><dd>Setiap mendarat, bayar tiket kapal 1.000k. Uangnya masuk ke Pot Bonus.</dd></div>
           <div><dt>Pemutihan dan Penghitaman</dt><dd>Kartu Pemutihan membawa untung dan ada yang bisa disimpan. Kartu Penghitaman membawa musibah.</dd></div>
           <div><dt>Tukang parkir</dt><dd>Ada peluang 4% ditagih parkir 50k di petak mana pun. Tidak akan membuatmu bangkrut.</dd></div>
           <div><dt>Lama main</dt><dd>Host memilih main sampai bangkrut, atau 20, 35, dan 50 ronde. Saat ronde habis, kekayaan bersih terbanyak menang.</dd></div>
-          <div><dt>Giliran otomatis</dt><dd>Mau pergi sebentar? Tekan tombol robot di atas. Kalau koneksimu putus lebih dari 45 detik, giliranmu juga jalan otomatis sampai kamu kembali.</dd></div>
+          <div><dt>Waktu dan giliran otomatis</dt><dd>Kalau waktumu habis, satu langkah dijalankan otomatis. Habis dua kali berturut-turut, atau koneksi putus 45 detik, semua giliranmu jalan otomatis. Tombol robot di atas menyalakan dan mematikannya.</dd></div>
           <div><dt>Bangkrut dan menang</dt><dd>Aset pemain bangkrut disita Bank, lalu dilelang per sisi papan dengan diskon 70%. Pemain terakhir yang bertahan menang.</dd></div>
 
         </dl>

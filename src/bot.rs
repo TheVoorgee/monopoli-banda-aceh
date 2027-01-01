@@ -1,9 +1,17 @@
+use rand::seq::SliceRandom;
+
 use crate::board::{ColorGroup, TileKind, BOARD_SIZE, JAIL_BAIL};
 use crate::cards::CardEffect;
 use crate::game::{GameState, TradeOffer, TradeStatus, TurnPhase};
 
 /// Bot minta harga berlipat untuk properti yang melengkapi set warna lawan.
 const MONOPOLY_PREMIUM: i64 = 2;
+/// Jarak antar tawaran trade dari bot yang sama, supaya pemain tidak dihujani tawaran.
+const OFFER_COOLDOWN_ROUNDS: u32 = 4;
+/// Umur minimal tawaran. Giliran bot berputar dalam belasan detik, terlalu cepat untuk dibaca manusia.
+const OFFER_LIFETIME_ROUNDS: u32 = 2;
+/// Kas yang selalu disisakan bot setelah menawar.
+const OFFER_CASH_RESERVE: i64 = 2_000_000;
 
 /// Menjalankan tepat 1 langkah keputusan Bot AI jika saat ini ada Bot yang perlu bertindak.
 pub fn step_bot(game: &mut GameState) -> bool {
@@ -78,6 +86,9 @@ pub fn step_bot(game: &mut GameState) -> bool {
             if !game.players[pid].is_automated() {
                 return false;
             }
+            if withdraw_stale_offer(game, pid) {
+                return true;
+            }
             if game.players[pid].in_jail {
                 if game.players[pid].jail_free_cards > 0 {
                     return game.use_jail_free_card(pid).is_ok();
@@ -115,6 +126,9 @@ pub fn step_bot(game: &mut GameState) -> bool {
                 if let Some(tid) = find_buildable_tile(game, pid) {
                     return game.build_house(pid, tid).is_ok();
                 }
+            }
+            if offer_trade(game, pid) {
+                return true;
             }
             game.end_turn(pid).is_ok()
         }
@@ -161,6 +175,135 @@ fn pick_bot_card_target(
     }
 }
 
+/// Menjalankan 1 langkah untuk pemain yang kehabisan waktu. Gilirannya cukup diakhiri:
+/// uangnya tidak dipakai untuk membangun atau menebus gadai tanpa seizinnya.
+pub fn step_timed_out(game: &mut GameState, pid: usize) -> bool {
+    if matches!(game.phase, TurnPhase::AwaitingEndTurn) {
+        return game.end_turn(pid).is_ok();
+    }
+    let was_autopilot = std::mem::replace(&mut game.players[pid].autopilot, true);
+    let moved = step_bot(game);
+    game.players[pid].autopilot = was_autopilot;
+    moved
+}
+
+/// Tawaran bot yang lama tidak dijawab dianggap tidak menarik.
+fn withdraw_stale_offer(game: &mut GameState, pid: usize) -> bool {
+    let p = &game.players[pid];
+    let sent_at = p.next_offer_round.saturating_sub(OFFER_COOLDOWN_ROUNDS);
+    if !p.is_bot || game.round_number < sent_at + OFFER_LIFETIME_ROUNDS {
+        return false;
+    }
+    let stale = game
+        .trades
+        .iter()
+        .find(|t| t.status == TradeStatus::Pending && t.from_player == pid)
+        .map(|t| t.id);
+    stale.is_some_and(|id| game.respond_trade(pid, id, false).is_ok())
+}
+
+/// Menawar 1 set warna yang sisanya dipegang satu lawan saja. Hanya untuk bot asli:
+/// autopilot tidak boleh menjanjikan aset milik pemain yang sedang pergi.
+fn offer_trade(game: &mut GameState, pid: usize) -> bool {
+    if !game.players[pid].is_bot || game.round_number < game.players[pid].next_offer_round {
+        return false;
+    }
+    let mut wanted: Vec<(usize, Vec<usize>)> = ColorGroup::ALL
+        .iter()
+        .filter_map(|group| missing_from_one_rival(game, pid, *group))
+        .collect();
+    wanted.shuffle(&mut rand::thread_rng());
+    for (rival, tiles) in wanted {
+        let Some((cash, swap)) = price_offer(game, pid, rival, &tiles) else {
+            continue;
+        };
+        if game
+            .propose_trade(pid, rival, cash, swap, 0, 0, tiles, 0)
+            .is_ok()
+        {
+            game.players[pid].next_offer_round = game.round_number + OFFER_COOLDOWN_ROUNDS;
+            return true;
+        }
+    }
+    false
+}
+
+/// Petak yang belum dipunyai bot di `group`, asalkan semuanya milik satu lawan.
+fn missing_from_one_rival(
+    game: &GameState,
+    pid: usize,
+    group: ColorGroup,
+) -> Option<(usize, Vec<usize>)> {
+    let missing: Vec<usize> = group
+        .tiles()
+        .iter()
+        .copied()
+        .filter(|&t| game.tile_states[t].owner != Some(pid))
+        .collect();
+    if missing.is_empty() || missing.len() == group.tiles().len() {
+        return None;
+    }
+    let rival = game.tile_states[missing[0]].owner?;
+    missing
+        .iter()
+        .all(|&t| game.tile_states[t].owner == Some(rival))
+        .then_some((rival, missing))
+}
+
+/// Tawaran senilai harga yang diminta bot sendiri untuk melepas set warna: uang dulu,
+/// lalu properti lepas kalau kasnya tidak cukup. `None` jika tetap tidak terjangkau.
+fn price_offer(
+    game: &GameState,
+    pid: usize,
+    rival: usize,
+    wanted: &[usize],
+) -> Option<(i64, Vec<usize>)> {
+    let mut due: i64 = wanted
+        .iter()
+        .map(|&t| tile_value(game, t) * MONOPOLY_PREMIUM)
+        .sum();
+    let budget = (game.players[pid].cash - OFFER_CASH_RESERVE).max(0);
+    let mut spare: Vec<usize> = (0..BOARD_SIZE)
+        .filter(|&t| game.tile_states[t].owner == Some(pid))
+        .filter(|&t| match game.board[t].color_group() {
+            // Jangan lepas warna yang sedang dikumpulkan, atau yang melengkapi set lawan.
+            Some(g) => {
+                let mine = g.tiles().iter().filter(|&&x| game.tile_states[x].owner == Some(pid));
+                mine.count() == 1
+                    && !g.tiles().contains(&wanted[0])
+                    && !g
+                        .tiles()
+                        .iter()
+                        .all(|&x| x == t || game.tile_states[x].owner == Some(rival))
+            }
+            None => true,
+        })
+        .collect();
+    spare.sort_by_key(|&t| tile_value(game, t));
+    let mut swap = Vec::new();
+    while due > budget && swap.len() < 2 {
+        // Cukup tanah termurah yang menutup kekurangan; kalau tidak ada, yang paling mahal.
+        let short = due - budget;
+        let pick = spare
+            .iter()
+            .position(|&t| tile_value(game, t) >= short)
+            .or_else(|| spare.len().checked_sub(1))?;
+        let tile = spare.remove(pick);
+        due -= tile_value(game, tile);
+        swap.push(tile);
+    }
+    (due <= budget).then_some((due.max(0), swap))
+}
+
+fn tile_value(game: &GameState, tile_id: usize) -> i64 {
+    let base = game.board[tile_id].purchase_price().unwrap_or(0);
+    if game.tile_states[tile_id].mortgaged {
+        base / 2
+    } else {
+        base
+    }
+}
+
 fn evaluate_pending_bot_trade(game: &GameState) -> Option<(usize, u64, bool)> {
     for trade in &game.trades {
         if trade.status != TradeStatus::Pending {
@@ -172,21 +315,11 @@ fn evaluate_pending_bot_trade(game: &GameState) -> Option<(usize, u64, bool)> {
         }
         let mut incoming_val = trade.offer_cash + (trade.offer_jail_cards as i64) * 500_000;
         for &tid in &trade.offer_tiles {
-            let base = game.board[tid].purchase_price().unwrap_or(0);
-            incoming_val += if game.tile_states[tid].mortgaged {
-                base / 2
-            } else {
-                base
-            };
+            incoming_val += tile_value(game, tid);
         }
         let mut outgoing_val = trade.request_cash + (trade.request_jail_cards as i64) * 500_000;
         for &tid in &trade.request_tiles {
-            let base = game.board[tid].purchase_price().unwrap_or(0);
-            let value = if game.tile_states[tid].mortgaged {
-                base / 2
-            } else {
-                base
-            };
+            let value = tile_value(game, tid);
             outgoing_val += if completes_group(game, trade, tid) {
                 value * MONOPOLY_PREMIUM
             } else {
@@ -346,6 +479,23 @@ mod tests {
         }
     }
 
+    /// Tanpa trade, tanah terbagi rata dan mode "sampai bangkrut" nyaris tidak pernah selesai.
+    /// Hasil ukur 1.600 game: 99% selesai sebelum ronde 400, jadi 75% memberi ruang untuk keberuntungan.
+    #[test]
+    fn bankruptcy_mode_normally_produces_a_winner() {
+        const GAMES: usize = 40;
+        let finished = (0..GAMES)
+            .filter(|_| {
+                let mut g = bots(4, Some(400));
+                while !matches!(g.phase, TurnPhase::Finished { .. }) {
+                    assert!(step_bot(&mut g));
+                }
+                g.players.iter().filter(|p| !p.bankrupt).count() == 1
+            })
+            .count();
+        assert!(finished * 4 >= GAMES * 3, "hanya {finished} dari {GAMES} selesai");
+    }
+
     #[test]
     fn bot_keeps_playing_when_the_bank_runs_out_of_hotels() {
         let mut g = bots(2, None);
@@ -401,5 +551,83 @@ mod tests {
         };
         assert_eq!(offer(4_000_000), TradeStatus::Rejected);
         assert_eq!(offer(8_000_000), TradeStatus::Accepted);
+    }
+    /// Bot 1 memegang Kuta Raja, pemain 0 memegang Baiturrahman. Giliran bot hampir selesai.
+    fn bot_wants_dark_blue() -> GameState {
+        let mut g = bots(2, None);
+        g.players[0].is_bot = false;
+        g.tile_states[39].owner = Some(1);
+        g.tile_states[37].owner = Some(0);
+        g.current_turn = 1;
+        g.phase = TurnPhase::AwaitingEndTurn;
+        g
+    }
+
+    #[test]
+    fn bot_offers_the_same_premium_it_would_ask_for() {
+        let mut g = bot_wants_dark_blue();
+        assert!(step_bot(&mut g));
+        let t = g.trades[0].clone();
+        assert_eq!((t.from_player, t.to_player), (1, 0));
+        assert_eq!(t.request_tiles, vec![37]);
+        assert_eq!(t.offer_cash, tile_value(&g, 37) * MONOPOLY_PREMIUM);
+        g.respond_trade(0, t.id, true).unwrap();
+        assert!(g.owns_full_group(1, ColorGroup::DarkBlue));
+    }
+
+    #[test]
+    fn bot_offers_once_then_waits_and_withdraws_when_ignored() {
+        let mut g = bot_wants_dark_blue();
+        assert!(step_bot(&mut g));
+        assert!(step_bot(&mut g), "setelah menawar, giliran tetap diakhiri");
+        assert_eq!((g.trades.len(), g.current_turn), (1, 0));
+        g.current_turn = 1;
+        assert!(step_bot(&mut g));
+        assert_eq!(g.trades[0].status, TradeStatus::Pending, "pemain masih sempat membaca");
+
+        g.current_turn = 1;
+        g.phase = TurnPhase::AwaitingRoll;
+        g.round_number += OFFER_LIFETIME_ROUNDS;
+        assert!(step_bot(&mut g));
+        assert_eq!(g.trades[0].status, TradeStatus::Cancelled);
+        g.phase = TurnPhase::AwaitingEndTurn;
+        assert!(step_bot(&mut g));
+        assert_eq!(g.trades.len(), 1, "masih dalam jeda tawaran");
+    }
+
+    #[test]
+    fn bot_adds_a_spare_property_when_cash_is_short() {
+        let mut g = bot_wants_dark_blue();
+        g.players[1].cash = 8_000_000;
+        // Pelabuhan (2.000k) menutup kekurangan 1.000k, jadi Simpang Lima (3.200k) disimpan.
+        g.tile_states[5].owner = Some(1);
+        g.tile_states[34].owner = Some(1);
+        assert!(step_bot(&mut g));
+        let t = &g.trades[0];
+        assert_eq!(t.offer_tiles, vec![5]);
+        assert!(g.players[1].cash - t.offer_cash >= OFFER_CASH_RESERVE);
+    }
+
+    #[test]
+    fn autopilot_never_offers_trades() {
+        let mut g = bot_wants_dark_blue();
+        g.players[1].is_bot = false;
+        g.players[1].autopilot = true;
+        assert!(step_bot(&mut g));
+        assert!(g.trades.is_empty());
+    }
+
+    #[test]
+    fn running_out_of_time_ends_the_turn_without_spending_money() {
+        let mut g = bots(2, None);
+        g.players[0].is_bot = false;
+        g.players[0].cash = 100_000_000;
+        for &t in ColorGroup::Orange.tiles() {
+            g.tile_states[t].owner = Some(0);
+        }
+        g.phase = TurnPhase::AwaitingEndTurn;
+        assert!(step_timed_out(&mut g, 0));
+        assert_eq!((g.players[0].cash, g.current_turn), (100_000_000, 1));
+        assert!(!g.players[0].autopilot);
     }
 }

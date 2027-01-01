@@ -8,7 +8,9 @@ Game papan **Monopoli 3D Klasik 40 Petak** bertema kota **Banda Aceh** dengan en
 - **Papan Datar atau 3D**: Permainan dibuka tegak dari atas supaya mudah dibaca. Tombol kubus beralih ke 3D, dan pilihanmu diingat. Papan dapat diputar (drag), digeser (Shift/klik-kanan + drag), dan di-zoom (scroll).
 - **Multiplayer Real-Time LAN & Online**: Kapasitas meja 2–6 pemain, kode room 5 huruf, deteksi IP LAN otomatis, *reconnect* otomatis, obrolan room, dan Bot AI opsional.
 - **Tahan Putus & AFK**: Pemain yang terputus lebih dari 45 detik digantikan *autopilot* sampai kembali; tombol robot menitipkan giliran sendiri, dan host bisa menandai AFK atau mengeluarkan pemain. Host pindah otomatis kalau host lama pergi.
-- **Mode Ronde**: Host memilih 20 / 35 / 50 ronde (pemenang = kekayaan bersih terbanyak) atau main sampai semua lawan bangkrut, lalu **Main Lagi** di room yang sama.
+- **Dua Mode**: Saat host menekan *Mulai main*, game bertanya mau main sampai bangkrut (default) atau dibatasi 20 / 35 / 50 ronde dengan pemenang kekayaan bersih terbanyak. Setelah selesai, **Main lagi** di room yang sama.
+- **Batas Waktu**: 45 detik, 90 detik (default), 3 menit, atau bebas untuk tiap keputusan. Waktu habis berarti satu langkah otomatis; dua kali berturut-turut, pemain dianggap pergi dan *autopilot* menyala.
+- **Bot Bisa Menawar**: Bot mengajukan trade untuk melengkapi warnanya, dengan harga yang sama seperti yang ia minta kalau kamu yang menawar.
 - **Ramah HP**: Tata letak potret khusus, geser dan cubit untuk menggeser/zoom papan.
 - **22 Kawasan Banda Aceh + 4 Transportasi + 2 Utilitas**: Masing-masing petak dilengkapi ilustrasi ikonik khas Banda Aceh (Masjid Raya Baiturrahman, Gunongan, Seulawah Blang Padang, PLTD Apung, Pelabuhan Ulee Lheue, Kopelma Darussalam, Pasar Aceh, Peunayong, dll.) dan 6 **bidak catur** (Raja, Ratu, Benteng, Gajah, Kuda, Pion).
 - **Animasi Interaktif & Shortcut Keyboard**: Animasi kocok dadu, bidak catur berjalan melompat petak per petak, animasi flip kartu 3D, efek suara sintetis, serta shortcut `[R]` Kocok Dadu, `[B]` Beli, `[A]` Lelang, `[E]` Akhiri Giliran.
@@ -38,6 +40,8 @@ docker run -d --restart unless-stopped -p 3000:3000 monopoli-banda-aceh
 ```
 
 Lalu buka `http://localhost:3000`. Port bisa diganti lewat variabel `PORT`.
+
+Untuk dipasang di VM atau homelab, termasuk spesifikasinya, lihat [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Main Bareng
 - **Satu Wi-Fi:** bagikan alamat LAN yang tampil di terminal (`http://<IP-LAN>:3000`) atau tekan **Salin Link** di lobby. Kalau teman tidak bisa membuka, izinkan port 3000 di firewall komputer host.

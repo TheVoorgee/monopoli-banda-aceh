@@ -65,6 +65,9 @@ pub struct Player {
     pub connected: bool,
     /// Giliran pemain manusia ini sementara dijalankan otomatis (terputus / AFK)
     pub autopilot: bool,
+    /// Bot tidak menawarkan trade lagi sebelum ronde ini
+    #[serde(skip)]
+    pub next_offer_round: u32,
 }
 
 impl Player {
@@ -93,6 +96,7 @@ impl Player {
             is_bot,
             connected: true,
             autopilot: false,
+            next_offer_round: 0,
         }
     }
 
@@ -2847,6 +2851,20 @@ impl GameState {
         });
     }
 
+    /// Pemain yang keputusannya sedang ditunggu, jika ada.
+    pub fn waiting_on(&self) -> Option<usize> {
+        match &self.phase {
+            TurnPhase::Lobby | TurnPhase::Finished { .. } => None,
+            TurnPhase::AwaitingTaxDecision(t) => Some(t.player_id),
+            TurnPhase::AwaitingCardChoice(c) => Some(c.player_id),
+            TurnPhase::Auction(a) => a.active_bidder(),
+            TurnPhase::DebtResolution(d) => Some(d.debtor_id),
+            TurnPhase::AwaitingRoll
+            | TurnPhase::AwaitingBuyDecision { .. }
+            | TurnPhase::AwaitingEndTurn => Some(self.current_turn),
+        }
+    }
+
     /// Kepemilikan & uang tunai tidak boleh berubah selagi ada tawaran lelang yang mengikat
     /// atau daftar target kartu yang sudah dihitung dari kondisi papan saat ini.
     pub fn assets_locked(&self) -> bool {
@@ -2902,6 +2920,9 @@ impl GameState {
         trade_id: u64,
         accept: bool,
     ) -> Result<(), String> {
+        if matches!(self.phase, TurnPhase::Finished { .. }) {
+            return Err("Permainan sudah selesai.".into());
+        }
         let idx = self
             .trades
             .iter()
@@ -3364,6 +3385,19 @@ mod tests {
             }
         ));
         assert_eq!(g.round_number, 2);
+    }
+
+    #[test]
+    fn trades_cannot_change_the_result_after_the_game_ends() {
+        let mut g = setup_players(2);
+        let id = g.propose_trade(0, 1, 1_000_000, vec![], 0, 1, vec![], 0).unwrap();
+        g.phase = TurnPhase::Finished {
+            winner_id: 0,
+            reason: FinishReason::RoundLimit,
+        };
+        let cash: Vec<i64> = g.players.iter().map(|p| p.cash).collect();
+        assert!(g.respond_trade(1, id, true).is_err());
+        assert_eq!(cash, g.players.iter().map(|p| p.cash).collect::<Vec<_>>());
     }
 
     #[test]

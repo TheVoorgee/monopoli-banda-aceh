@@ -110,6 +110,8 @@
     activityOpen: false,
     activeActTab: "log",
     lastPopupSeq: 0,
+    lastTradeId: 0,
+    turnEndsAt: null,
     lastParkingSeq: 0,
     lastDiceSeq: 0,
     lastPlacedDiceSeq: -1,
@@ -863,6 +865,7 @@
       const hadState = Boolean(state.game);
       const wasPlaying = Boolean(state.game && state.game.phase.phase !== "lobby");
       const wasFinished = Boolean(state.game && state.game.phase.phase === "finished");
+      const wasAutopilot = Boolean(state.game?.players[state.playerId]?.autopilot);
       const prevPopupSeq = state.lastPopupSeq;
       const prevParkingSeq = state.lastParkingSeq;
       const prevDiceSeq = state.lastDiceSeq;
@@ -871,6 +874,11 @@
       state.roomCode = msg.room_code;
       state.game = msg.state;
       state.chat = msg.chat || [];
+      state.turnEndsAt = msg.turn_ms_left == null ? null : performance.now() + msg.turn_ms_left;
+      announceNewTrades(hadState);
+      if (hadState && !wasAutopilot && state.game.players[state.playerId]?.autopilot) {
+        toast("Giliranmu jalan otomatis. Tekan tombol robot di atas untuk main lagi");
+      }
 
       const isNowPlaying = state.game.phase.phase !== "lobby";
       if (!wasPlaying && isNowPlaying) {
@@ -1095,13 +1103,6 @@
       btn.addEventListener("click", () => kickPlayer(Number(btn.dataset.kick)));
     });
 
-    $("roundLimitLabel").textContent = g.round_limit
-      ? `${g.round_limit} ronde, terkaya menang`
-      : "Sampai semua lawan bangkrut";
-    document.querySelectorAll("[data-rounds]").forEach((pill) => {
-      pill.classList.toggle("active", (Number(pill.dataset.rounds) || null) === (g.round_limit ?? null));
-      pill.disabled = !isHost;
-    });
   }
 
   function kickPlayer(pid) {
@@ -1339,6 +1340,7 @@
     $("btnAutopilot").classList.toggle("hidden", !canAutopilot);
     $("btnAutopilot").classList.toggle("active", Boolean(me?.autopilot));
     $("hudTurnDot").style.background = cur.color;
+    renderTurnClock();
     $("actionDock").classList.toggle("my-turn", isMyTurn && ph.phase !== "finished");
 
     $("playersList").innerHTML = g.players
@@ -1400,7 +1402,11 @@
     });
 
     // Tawaran trade yang masih menunggu jawaban
-    const pending = g.trades.filter((t) => t.status === "pending");
+    const isHuman = (pid) => !g.players[pid]?.is_bot;
+    // Trade antar bot selesai dalam hitungan detik dan sudah tercatat di riwayat
+    const pending = g.trades
+      .filter((t) => ph.phase !== "finished" && t.status === "pending" && (isHuman(t.from_player) || isHuman(t.to_player)))
+      .sort((a, b) => (b.to_player === state.playerId) - (a.to_player === state.playerId));
     $("pendingTradesPanel").classList.toggle("hidden", pending.length === 0);
     $("pendingTradesList").innerHTML = pending
       .map((t) => {
@@ -1490,6 +1496,26 @@
       );
     });
     modal.classList.remove("hidden");
+  }
+
+  /** Sisa waktu dihitung di perangkat ini dari durasi yang dikirim server. */
+  function renderTurnClock() {
+    const el = $("turnClock");
+    el.classList.toggle("hidden", !state.turnEndsAt);
+    if (!state.turnEndsAt) return;
+    const left = Math.max(0, Math.ceil((state.turnEndsAt - performance.now()) / 1000));
+    el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    el.classList.toggle("low", left <= 10);
+  }
+
+  function announceNewTrades(notify) {
+    const newest = Math.max(0, ...state.game.trades.map((t) => t.id));
+    if (notify) {
+      state.game.trades
+        .filter((t) => t.id > state.lastTradeId && t.to_player === state.playerId && t.status === "pending")
+        .forEach((t) => toast(`${state.game.players[t.from_player].name} menawarkan trade untukmu`));
+    }
+    state.lastTradeId = newest;
   }
 
   function renderActionDock() {
@@ -2076,10 +2102,10 @@
   // ---------- Keyboard Shortcuts (R / B / A / E / Escape) ----------
   function setupKeyboardShortcuts() {
     window.addEventListener("keydown", (e) => {
-      if (e.target.closest("input, textarea, select")) return;
+      if (e.target.closest("input:not([type=radio]), textarea, select")) return;
       if (e.key === "Escape") {
         closePropertyDrawer();
-        ["tradeModal", "eventModal", "rulesModal", "leaderboardModal"].forEach(closeModal);
+        ["startModal", "tradeModal", "eventModal", "rulesModal", "leaderboardModal"].forEach(closeModal);
         return;
       }
       if (!state.game || state.game.phase.phase === "lobby") return;
@@ -2152,12 +2178,6 @@
     } catch (_) {}
     if (saved?.token && saved.token === tabToken) reconnectSaved();
 
-    document.querySelectorAll("[data-rounds]").forEach((pill) => {
-      pill.addEventListener("click", () =>
-        sendAction({ type: "set_round_limit", rounds: Number(pill.dataset.rounds) || null })
-      );
-    });
-
     document.querySelectorAll("[data-cap]").forEach((pill) => {
       pill.addEventListener("click", () => {
         state.capacity = Number(pill.dataset.cap);
@@ -2185,7 +2205,18 @@
     $("btnReconnect").addEventListener("click", reconnectSaved);
 
     $("btnAddBot").addEventListener("click", () => sendAction({ type: "add_bot", name: null }));
-    $("btnStartGame").addEventListener("click", () => sendAction({ type: "start_game" }));
+    $("btnStartGame").addEventListener("click", () => $("startModal").classList.remove("hidden"));
+    $("startForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const form = new FormData(e.target);
+      sendAction({
+        type: "start_game",
+        rounds: form.get("mode") === "rounds" ? Number(form.get("rounds")) : null,
+        turn_seconds: Number(form.get("seconds")) || null,
+      });
+      closeModal("startModal");
+    });
+    setInterval(renderTurnClock, 250);
     $("btnCopyInviteLobby").addEventListener("click", copyInvite);
     $("hudRoomPill").addEventListener("click", copyInvite);
 
@@ -2220,7 +2251,7 @@
       const me = state.game?.players[state.playerId];
       if (!me) return;
       sendAction({ type: "set_autopilot", player_id: me.id, enabled: !me.autopilot });
-      toast(me.autopilot ? "Kamu main sendiri lagi" : "Giliranmu dijalankan otomatis dulu");
+      if (me.autopilot) toast("Kamu main sendiri lagi");
     });
 
     $("btnRules").addEventListener("click", () => $("rulesModal").classList.remove("hidden"));
