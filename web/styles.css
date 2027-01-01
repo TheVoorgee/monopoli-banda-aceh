@@ -234,10 +234,28 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .live-room strong, .live-room span { display: block; overflow-wrap: anywhere; }
 .live-room strong { font-weight: 600; }
 .live-room span { color: var(--text-3); }
-.panel-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-3); }
+.panel-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-3); }
+.share-addr-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  width: calc(100% + 20px);
+  border-radius: var(--radius-s);
+  text-align: left;
+  color: var(--text-3);
+  transition: background-color 0.15s var(--ease);
+}
+.share-addr-btn:hover { background: var(--surface-2); }
+.share-addr-label { font-size: 12px; line-height: 16px; color: var(--text-3); }
+.share-addr-row { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-2); }
+.share-addr-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-2); }
+.share-addr-row .icon { flex: none; color: var(--text-3); }
 .install-box { margin-top: 8px; }
 .install-box .btn-quiet { margin-left: -12px; }
-.panel-foot strong { color: var(--text-2); font-weight: 500; user-select: all; }
+.panel-foot strong { color: var(--text-2); font-weight: 500; }
 .server-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); }
 .admin-link { color: var(--text-2); text-decoration: none; font-weight: 600; }
 .admin-link:hover { color: var(--gold); text-decoration: underline; }
@@ -323,7 +341,7 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
   z-index: 10;
 }
 .mode-setup .hud-top-bar { position: absolute; top: 16px; right: 16px; }
-.mode-setup #btnResetCam, .mode-setup #btnToggle3D { display: none; }
+.mode-setup #btnToggle3D { display: none; }
 .hud-top-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .hud-chip { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--radius-s); color: var(--text-2); white-space: nowrap; }
 .hud-chip strong { color: var(--text); }
@@ -398,6 +416,8 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
   text-align: center;
   cursor: pointer;
   user-select: none;
+  transform: translateZ(1px);
+  backface-visibility: hidden;
   transform-style: preserve-3d;
   transition: background-color 0.15s var(--ease);
 }
@@ -464,6 +484,7 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .tile-status-tag.broken { background: #8f2a22; color: #fff; }
 .tile.active-tile::after, .tile.selected-tile::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--gold); pointer-events: none; z-index: 3; }
 .tile.selected-tile::after { border-color: var(--emerald); }
+.tile.same-group-tile::after { content: ""; position: absolute; inset: 0; border: 2px dashed var(--gold); pointer-events: none; z-index: 3; }
 
 /* Rumah dan hotel: miniatur Rumoh Aceh terangkat dari pita warna */
 .house-pip { display: block; flex: none; width: 2.05cqw; height: 2.05cqw; overflow: visible; transform: translateZ(4px); filter: drop-shadow(0 0.25cqw 0.28cqw rgba(18, 12, 6, 0.48)); }
@@ -511,25 +532,27 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='44' viewBox='0 0 100 88'%3E%3Cpath d='M16 84V46c0-10 14-12 22-18 6-6 9-10 12-16 3 6 6 10 12 16 8 6 22 8 22 18v38Z' fill='none' stroke='%231d5a44' stroke-width='2' stroke-opacity='.09'/%3E%3C/svg%3E"),
     var(--mint);
+  transform: translateZ(1px);
+  backface-visibility: hidden;
   transform-style: preserve-3d;
 }
-.center-inner-frame { position: relative; width: 100%; height: 100%; border: 1px solid rgba(29, 90, 68, 0.45); outline: 1px solid rgba(29, 90, 68, 0.25); outline-offset: -0.7cqw; transform-style: preserve-3d; }
+.center-inner-frame { position: relative; width: 100%; height: 100%; border: 1px solid rgba(29, 90, 68, 0.45); outline: 1px solid rgba(29, 90, 68, 0.25); outline-offset: -0.7cqw; transform: translateZ(1px); transform-style: preserve-3d; }
 
 /* Label tipis 4 kawasan di sisi dalam papan, terinspirasi peta cetak */
 .zone-label { position: absolute; font: 600 1.2cqw/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: rgba(29, 90, 68, 0.56); white-space: nowrap; pointer-events: none; user-select: none; }
-.zone-bottom { bottom: 1.35cqw; left: 50%; transform: translateX(-50%); }
-.zone-top { top: 1.35cqw; left: 50%; transform: translateX(-50%); }
-.zone-left { left: 1.35cqw; top: 50%; writing-mode: vertical-rl; transform: translateY(-50%) rotate(180deg); }
-.zone-right { right: 1.35cqw; top: 50%; writing-mode: vertical-rl; transform: translateY(-50%); }
+.zone-bottom { bottom: 1.35cqw; left: 50%; transform: translateX(-50%) translateZ(1px); }
+.zone-top { top: 1.35cqw; left: 50%; transform: translateX(-50%) translateZ(1px); }
+.zone-left { left: 1.35cqw; top: 50%; writing-mode: vertical-rl; transform: translateY(-50%) rotate(180deg) translateZ(1px); }
+.zone-right { right: 1.35cqw; top: 50%; writing-mode: vertical-rl; transform: translateY(-50%) translateZ(1px); }
 .has-moment .zone-top { opacity: 0; }
 
-.center-art { position: absolute; top: 6.4%; left: 30%; width: 40%; fill: #b17f22; }
+.center-art { position: absolute; top: 6.4%; left: 30%; width: 40%; fill: #b17f22; transform: translateZ(1px); }
 
 /* Momen: kartu cetak yang mengganti Pinto Aceh beberapa detik. Warnanya mengikuti jenis kejadian,
    dan kejadian properti memakai pita warna setnya seperti kartu hak milik. */
 .center-art { transition: opacity 0.2s var(--ease); }
 .has-moment .center-art { opacity: 0; }
-.moment-slot { position: absolute; top: 3%; left: 6%; right: 6%; height: 45%; display: grid; place-items: center; transform: translateZ(1px); pointer-events: none; }
+.moment-slot { position: absolute; top: 3%; left: 6%; right: 6%; height: 45%; display: grid; place-items: center; transform: translateZ(3px); pointer-events: none; }
 .moment { --card: var(--paper); --on: var(--ink); --sub: var(--ink-2); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2.4cqw; width: 100%; max-height: 100%; padding: 2.6cqw 3cqw; border-radius: 1.2cqw; background: var(--card); color: var(--on); box-shadow: inset 0 0 0 0.5cqw var(--card), inset 0 0 0 calc(0.5cqw + 1px) color-mix(in srgb, var(--on) 40%, transparent), 0 1cqw 2.4cqw rgba(18, 40, 30, 0.28); animation: momentIn 0.32s var(--ease); }
 @keyframes momentIn { from { opacity: 0; transform: translateY(8%) scale(0.97); } }
 .moment-art { display: grid; place-items: center; width: 11cqw; height: 11cqw; }
@@ -552,7 +575,7 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .look-deed .moment-stamp, .look-set .moment-stamp { top: 3.1cqw; }
 .parkir-sign { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 1.2cqw; background: #1f5fa8; color: #fff; font: 600 6cqw/1 var(--display); }
 
-.center-plaque { position: absolute; top: 50.5%; left: 50%; transform: translateX(-50%); width: 62%; padding: 1cqw 0 1.1cqw; text-align: center; background: var(--emerald); color: var(--paper); clip-path: polygon(0 0, 100% 0, 95.5% 50%, 100% 100%, 0 100%, 4.5% 50%); }
+.center-plaque { position: absolute; top: 50.5%; left: 50%; transform: translateX(-50%) translateZ(2px); width: 62%; padding: 1cqw 0 1.1cqw; text-align: center; background: var(--emerald); color: var(--paper); clip-path: polygon(0 0, 100% 0, 95.5% 50%, 100% 100%, 0 100%, 4.5% 50%); }
 .plaque-main { font: 600 6cqw/1 var(--display); letter-spacing: 0.01em; }
 .plaque-sub { margin-top: 0.5cqw; font: 500 2.1cqw/1.1 var(--display); color: #f0cf87; }
 
@@ -560,7 +583,7 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .deck-pemutihan { left: 6.5%; }
 .deck-penghitaman { right: 6.5%; }
 .deck-slice, .deck-top { position: absolute; inset: 0; border-radius: 1.1cqw; transition: transform 0.25s var(--ease), opacity 0.25s var(--ease); }
-.deck-slice.s1 { transform: translate(calc(0.3cqw + var(--cards) * 0.7cqw), calc(0.4cqw + var(--cards) * 0.85cqw)); background: var(--emerald-deep); opacity: 0.35; }
+.deck-slice.s1 { transform: translateZ(1px) translate(calc(0.3cqw + var(--cards) * 0.7cqw), calc(0.4cqw + var(--cards) * 0.85cqw)); background: var(--emerald-deep); opacity: 0.35; }
 .deck-slice.s2 { transform: translateZ(calc(1px + var(--cards) * 4px)) translate(calc(0.15cqw + var(--cards) * 0.45cqw), calc(0.2cqw + var(--cards) * 0.55cqw)); background: #cfc2a4; }
 .deck-slice.s3 { transform: translateZ(calc(2px + var(--cards) * 8px)) translate(calc(0.08cqw + var(--cards) * 0.22cqw), calc(0.1cqw + var(--cards) * 0.28cqw)); background: #e5dac2; }
 .deck-top { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4cqw; transform: translateZ(calc(3px + var(--cards) * 12px)); box-shadow: inset 0 0 0 0.5cqw var(--paper), inset 0 0 0 calc(0.5cqw + 1px) currentColor; }
@@ -910,7 +933,13 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 .award-list strong { color: var(--gold); }
 .result-chart { grid-area: chart; min-width: 0; }
 .result-chart h3 { margin-bottom: 12px; font-size: 14px; font-weight: 600; }
-.result-card .modal-foot { grid-area: foot; margin: 0; }
+.result-card .modal-foot { grid-area: foot; margin: 0; flex-wrap: wrap; }
+.confetti-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; border-radius: inherit; }
+.confetti-piece { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; opacity: 0.92; animation: confettiFall var(--dur, 2.2s) var(--ease) var(--delay, 0s) forwards; }
+@keyframes confettiFall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--drift, 0px), 540px, 0) rotate(var(--spin, 540deg)); opacity: 0; }
+}
 
 .worth-chart { position: relative; }
 .chart-plot { touch-action: pan-y; cursor: crosshair; }
@@ -1162,6 +1191,7 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .confetti-layer { display: none; }
 }
 
 /* ---------- Halaman Panel Admin (/admin) ---------- */
