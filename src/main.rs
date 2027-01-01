@@ -23,6 +23,7 @@ use crate::room::{ClientMsg, Room, RoomManager, ServerMsg};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLES_CSS: &str = include_str!("../web/styles.css");
+const ICONS_JS: &str = include_str!("../web/icons.js");
 const APP_JS: &str = include_str!("../web/app.js");
 
 /// Pesan klien paling besar (penawaran trade) jauh di bawah ini.
@@ -93,7 +94,8 @@ fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(serve_index))
         .route("/styles.css", get(serve_css))
-        .route("/app.js", get(serve_js))
+        .route("/icons.js", get(|| async { javascript(ICONS_JS) }))
+        .route("/app.js", get(|| async { javascript(APP_JS) }))
         .route("/api/info", get(serve_info))
         .route("/api/board", get(serve_board))
         .route("/healthz", get(|| async { "ok" }))
@@ -126,13 +128,13 @@ async fn serve_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLES_CSS)
 }
 
-async fn serve_js() -> impl IntoResponse {
+fn javascript(source: &'static str) -> impl IntoResponse {
     (
         [(
             header::CONTENT_TYPE,
             "application/javascript; charset=utf-8",
         )],
-        APP_JS,
+        source,
     )
 }
 
