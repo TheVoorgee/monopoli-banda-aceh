@@ -110,6 +110,11 @@ window.GameAudio = (() => {
       tone(233, { length: 0.28, volume: 0.13, type: "triangle", to: 196 });
       tone(175, { at: 0.22, length: 0.5, volume: 0.14, type: "triangle", to: 123 });
     },
+    // Dua ketukan gong kecil: cukup jelas dari tab lain, tidak mirip bunyi uang
+    turn() {
+      chime(587, 0, 0.5, 0.14);
+      chime(880, 0.16, 0.7, 0.14);
+    },
     bonus() {
       [523, 659, 784, 1047, 1319].forEach((f, i) => chime(f, i * 0.09, 0.55, 0.1));
     },

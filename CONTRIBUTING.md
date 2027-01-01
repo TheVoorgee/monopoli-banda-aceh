@@ -6,8 +6,7 @@
    ```bash
    cargo clippy --all-targets -- -D warnings
    cargo test
-   node --check web/app.js
-   node --check web/icons.js
+   for f in web/*.js; do node --check "$f"; done
    ```
 3. Buka Pull Request ke `main` dan tunggu CI hijau. Yang masuk ke `main` otomatis terpasang di server, lihat [docs/DEPLOY.md](docs/DEPLOY.md#perbarui-otomatis-dari-github).
 
@@ -19,6 +18,7 @@
 | `src/board.rs` | 40 petak, harga, sewa, konstanta ekonomi |
 | `src/cards.rs` | Kartu Pemutihan & Penghitaman, `CardConfig` untuk balancing |
 | `src/game.rs` | Aturan permainan (murni, tanpa jaringan) |
+| `src/story.rs` | Catatan untuk tampilan: momen di tengah papan, kekayaan per ronde, peringkat, gelar |
 | `src/bot.rs` | Keputusan Bot AI & autopilot, simulasi game penuh |
 | `src/room.rs` | Room, token sesi, kick, autopilot, host, pembersihan room |
 | `src/main.rs` | HTTP + WebSocket |

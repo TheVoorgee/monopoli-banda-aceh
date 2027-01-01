@@ -3,10 +3,11 @@ mod bot;
 mod cards;
 mod game;
 mod room;
+mod story;
 
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -26,9 +27,16 @@ const STYLES_CSS: &str = include_str!("../web/styles.css");
 const ICONS_JS: &str = include_str!("../web/icons.js");
 const APP_JS: &str = include_str!("../web/app.js");
 const AUDIO_JS: &str = include_str!("../web/audio.js");
+const CHART_JS: &str = include_str!("../web/chart.js");
+const DEVICE_JS: &str = include_str!("../web/device.js");
 const FONT_FREDOKA: &[u8] = include_bytes!("../web/fonts/fredoka.woff2");
 const FONT_NUNITO: &[u8] = include_bytes!("../web/fonts/nunito.woff2");
 const MUSIC: &[u8] = include_bytes!("../web/audio/musik.mp3");
+const MANIFEST: &str = include_str!("../web/manifest.webmanifest");
+const ICON_192: &[u8] = include_bytes!("../web/icons/192.png");
+const ICON_512: &[u8] = include_bytes!("../web/icons/512.png");
+const ICON_MASKABLE: &[u8] = include_bytes!("../web/icons/maskable-512.png");
+const ICON_APPLE: &[u8] = include_bytes!("../web/icons/apple-180.png");
 
 /// Pesan klien paling besar (penawaran trade) jauh di bawah ini.
 const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024;
@@ -103,6 +111,8 @@ fn build_router(state: AppState) -> Router {
         .route("/icons.js", get(|| async { javascript(ICONS_JS) }))
         .route("/app.js", get(|| async { javascript(APP_JS) }))
         .route("/audio.js", get(|| async { javascript(AUDIO_JS) }))
+        .route("/chart.js", get(|| async { javascript(CHART_JS) }))
+        .route("/device.js", get(|| async { javascript(DEVICE_JS) }))
         .route(
             "/fonts/fredoka.woff2",
             get(|| async { media("font/woff2", FONT_FREDOKA) }),
@@ -114,6 +124,20 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/audio/musik.mp3",
             get(|| async { media("audio/mpeg", MUSIC) }),
+        )
+        .route(
+            "/manifest.webmanifest",
+            get(|| async { ([(header::CONTENT_TYPE, "application/manifest+json")], MANIFEST) }),
+        )
+        .route("/icons/192.png", get(|| async { media("image/png", ICON_192) }))
+        .route("/icons/512.png", get(|| async { media("image/png", ICON_512) }))
+        .route(
+            "/icons/maskable-512.png",
+            get(|| async { media("image/png", ICON_MASKABLE) }),
+        )
+        .route(
+            "/icons/apple-180.png",
+            get(|| async { media("image/png", ICON_APPLE) }),
         )
         .route("/api/info", get(serve_info))
         .route("/api/board", get(serve_board))
@@ -157,7 +181,7 @@ fn javascript(source: &'static str) -> impl IntoResponse {
     )
 }
 
-/// Font dan musik tidak berubah antar versi, jadi cukup diunduh sekali per perangkat.
+/// Font, musik, dan ikon tidak berubah antar versi, jadi cukup diunduh sekali per perangkat.
 fn media(content_type: &'static str, bytes: &'static [u8]) -> impl IntoResponse {
     (
         [
@@ -285,6 +309,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         active_room = None;
                         continue;
                     };
+                    if let ClientMsg::React { text } = &action {
+                        r.react(pid, text, Instant::now());
+                        continue;
+                    }
                     let is_chat = matches!(action, ClientMsg::Chat { .. });
                     let res = match action {
                         ClientMsg::AddBot { name } => {
@@ -366,6 +394,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         }
                         ClientMsg::CreateRoom { .. }
                         | ClientMsg::JoinRoom { .. }
+                        | ClientMsg::React { .. }
                         | ClientMsg::LeaveRoom => unreachable!(),
                     };
                     if res.is_ok() {
@@ -533,6 +562,8 @@ mod tests {
             ("styles.css", STYLES_CSS),
             ("app.js", APP_JS),
             ("audio.js", AUDIO_JS),
+            ("chart.js", CHART_JS),
+            ("device.js", DEVICE_JS),
         ] {
             assert!(
                 !source.contains("https://"),
@@ -543,9 +574,16 @@ mod tests {
         let addr = spawn_server().await;
         for (path, kind) in [
             ("/audio.js", "application/javascript"),
+            ("/chart.js", "application/javascript"),
+            ("/device.js", "application/javascript"),
             ("/fonts/fredoka.woff2", "font/woff2"),
             ("/fonts/nunito.woff2", "font/woff2"),
             ("/audio/musik.mp3", "audio/mpeg"),
+            ("/manifest.webmanifest", "application/manifest+json"),
+            ("/icons/192.png", "image/png"),
+            ("/icons/512.png", "image/png"),
+            ("/icons/maskable-512.png", "image/png"),
+            ("/icons/apple-180.png", "image/png"),
         ] {
             let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
             let request = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
@@ -555,6 +593,13 @@ mod tests {
             let head = String::from_utf8_lossy(&reply[..reply.len().min(400)]).to_lowercase();
             assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
             assert!(head.contains(kind), "{path}: {head}");
+        }
+    }
+
+    #[test]
+    fn page_offers_exactly_the_reactions_the_server_accepts() {
+        for text in crate::room::REACTIONS {
+            assert!(APP_JS.contains(&format!("'{text}'")), "{text} tidak ada di app.js");
         }
     }
 

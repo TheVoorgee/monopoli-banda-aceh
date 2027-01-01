@@ -27,9 +27,7 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - name: Cek sintaks JavaScript
         run: |
-          node --check web/app.js
-          node --check web/icons.js
-          node --check web/audio.js
+          for f in web/*.js; do node --check "$f"; done
       - name: Cek skrip update
         run: shellcheck deploy/monopoli-update
 
