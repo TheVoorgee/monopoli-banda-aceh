@@ -46,6 +46,8 @@ struct ServerInfo {
     port: u16,
     lan_url: Option<String>,
     local_url: String,
+    /// Dibaca `deploy/monopoli-update` supaya update tidak memutus permainan
+    active_rooms: usize,
 }
 
 #[tokio::main]
@@ -148,6 +150,7 @@ async fn serve_info(State(st): State<AppState>) -> Json<ServerInfo> {
         port: st.port,
         lan_url,
         local_url: format!("http://localhost:{}", st.port),
+        active_rooms: st.manager.active_rooms().await,
     })
 }
 

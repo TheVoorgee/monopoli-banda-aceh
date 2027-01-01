@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Memasang image terbaru kalau tidak ada yang sedang main, dan kembali ke versi lama kalau yang baru gagal menyala.
+# Pakai --force untuk memasang sekarang juga, walaupun ada room yang berjalan.
+set -euo pipefail
+
+image=${IMAGE:-ghcr.io/thevoorgee/monopoli-banda-aceh:latest}
+name=${NAME:-monopoli}
+port=${PORT:-3000}
+state=${STATE_DIRECTORY:-/var/lib/monopoli}
+url=http://127.0.0.1:$port
+
+mkdir -p "$state"
+exec 9>"$state/lock"
+flock -n 9 || { echo "Update lain sedang berjalan"; exit 0; }
+
+start() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" --restart unless-stopped \
+    --memory 256m --read-only --cap-drop ALL --security-opt no-new-privileges \
+    -p "$port:3000" "$1" >/dev/null
+}
+
+healthy() {
+  for _ in {1..15}; do
+    [[ $(curl -fs -m 2 "$url/healthz") == ok ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+docker pull -q "$image" >/dev/null
+new=$(docker image inspect -f '{{.Id}}' "$image")
+old=$(docker inspect -f '{{.Image}}' "$name" 2>/dev/null || true)
+[[ $new == "$old" ]] && exit 0
+
+if [[ ${1:-} != --force ]]; then
+  # Tanpa catatan ini, versi yang rusak dicoba lagi setiap kali timer berjalan
+  [[ $new == "$(cat "$state/failed" 2>/dev/null)" ]] && exit 0
+
+  # Server yang tidak menjawab berarti tidak ada yang bisa main, jadi aman diganti
+  if info=$(curl -fs -m 5 "$url/api/info"); then
+    [[ $info =~ \"active_rooms\":([0-9]+) ]] || { echo "Versi yang berjalan belum melaporkan active_rooms, pakai --force"; exit 1; }
+    rooms=${BASH_REMATCH[1]}
+    ((rooms == 0)) || { echo "Ditunda, masih ada $rooms room aktif"; exit 0; }
+  fi
+fi
+
+if start "$new" && healthy; then
+  rm -f "$state/failed"
+  [[ -z $old ]] || docker image rm "$old" >/dev/null 2>&1 || true
+  echo "Terpasang: $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$new")"
+  exit 0
+fi
+
+echo "$new" >"$state/failed"
+echo "Versi baru gagal menyala" >&2
+if [[ -n $old ]] && start "$old" && healthy; then
+  echo "Kembali ke versi sebelumnya" >&2
+fi
+exit 1

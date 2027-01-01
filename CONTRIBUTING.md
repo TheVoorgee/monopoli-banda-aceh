@@ -9,7 +9,7 @@
    node --check web/app.js
    node --check web/icons.js
    ```
-3. Buka Pull Request ke `main` dan tunggu CI hijau.
+3. Buka Pull Request ke `main` dan tunggu CI hijau. Yang masuk ke `main` otomatis terpasang di server, lihat [docs/DEPLOY.md](docs/DEPLOY.md#perbarui-otomatis-dari-github).
 
 `cargo fmt` belum dijadikan syarat CI karena kode lama belum diformat. Jangan format ulang file yang tidak kamu ubah supaya diff tetap mudah dibaca.
 

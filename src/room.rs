@@ -607,6 +607,17 @@ impl RoomManager {
         Ok((normalized, pid, token, arc_room.clone()))
     }
 
+    /// Room yang hilang kalau server dihentikan sekarang. Yang sudah ada pemenangnya tidak dihitung.
+    pub async fn active_rooms(&self) -> usize {
+        let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
+        let mut active = 0;
+        for room in rooms {
+            let finished = matches!(room.lock().await.game.phase, TurnPhase::Finished { .. });
+            active += usize::from(!finished);
+        }
+        active
+    }
+
     fn spawn_room_runner(&self, code: String, room: Arc<Mutex<Room>>) {
         let rooms = self.rooms.clone();
         tokio::spawn(async move {
@@ -644,6 +655,29 @@ mod tests {
         token: String,
         conn: Uuid,
         rx: UnboundedReceiver<String>,
+    }
+
+    #[tokio::test]
+    async fn active_rooms_counts_everything_that_an_update_would_interrupt() {
+        let manager = RoomManager::default();
+        assert_eq!(manager.active_rooms().await, 0);
+
+        let conn = Uuid::new_v4();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_, pid, _, room) = manager
+            .create_room("Host".into(), 2, conn, tx)
+            .await
+            .unwrap();
+        assert_eq!(manager.active_rooms().await, 1, "lobby");
+
+        room.lock().await.detach_client(pid, conn);
+        assert_eq!(manager.active_rooms().await, 1, "pemain masih bisa kembali");
+
+        room.lock().await.game.phase = TurnPhase::Finished {
+            winner_id: 0,
+            reason: crate::game::FinishReason::LastStanding,
+        };
+        assert_eq!(manager.active_rooms().await, 0, "sudah ada pemenang");
     }
 
     /// Room dengan host + `guests` teman yang semuanya terhubung.
