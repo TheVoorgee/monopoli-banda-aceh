@@ -5,6 +5,9 @@ Game papan **Monopoli 3D Klasik 40 Petak** bertema kota **Banda Aceh** dengan en
 ## Fitur Utama
 - **Meja 3D Interaktif**: Kamera 3D dapat digeser/diputar (drag), di-pan (Shift/klik-kanan + drag), di-zoom (scroll), dan diganti cepat ke **2D Datar**.
 - **Multiplayer Real-Time LAN & Online**: Kapasitas meja 2–6 pemain, kode room 5 huruf, deteksi IP LAN otomatis, *reconnect* otomatis, obrolan room, dan Bot AI opsional.
+- **Tahan Putus & AFK**: Pemain yang terputus lebih dari 45 detik digantikan *autopilot* sampai kembali; tombol 🤖 menitipkan giliran sendiri, dan host bisa menandai AFK atau mengeluarkan pemain. Host pindah otomatis kalau host lama pergi.
+- **Mode Ronde**: Host memilih 20 / 35 / 50 ronde (pemenang = kekayaan bersih terbanyak) atau main sampai semua lawan bangkrut, lalu **Main Lagi** di room yang sama.
+- **Ramah HP**: Tata letak potret khusus, geser dan cubit untuk menggeser/zoom papan.
 - **22 Kawasan Banda Aceh + 4 Transportasi + 2 Utilitas**: Masing-masing petak dilengkapi ilustrasi ikonik khas Banda Aceh (Masjid Raya Baiturrahman, Gunongan, Seulawah Blang Padang, PLTD Apung, Pelabuhan Ulee Lheue, Kopelma Darussalam, Pasar Aceh, Peunayong, dll.) dan 6 **bidak catur** (Raja, Ratu, Benteng, Gajah, Kuda, Pion).
 - **Animasi Interaktif & Shortcut Keyboard**: Animasi kocok dadu, bidak catur berjalan melompat petak per petak, animasi flip kartu 3D, efek suara sintetis, serta shortcut `[R]` Kocok Dadu, `[B]` Beli, `[A]` Lelang, `[E]` Akhiri Giliran.
 - **Aturan Khas Banda Aceh**:
@@ -15,16 +18,37 @@ Game papan **Monopoli 3D Klasik 40 Petak** bertema kota **Banda Aceh** dengan en
   - **Sudut Kanan Atas — SABANG (Pulau Weh)**: Setiap mendarat wajib membayar **Tiket Kapal Rp 1.000.000 ke Bank** (mengisi Pot Bonus), terlepas siapa pemilik wilayah mana pun.
   - **Deck PEMUTIHAN (17 Kartu Positif) & PENGHITAMAN (17 Kartu Negatif)**: Dua deck terpisah dengan *discard pile*, *auto-reshuffle*, *Keep Cards* (*Kartu Pemutihan Pajak*, *Bebas Penjara*), pemilihan target interaktif (*Investasi Berhasil, Renovasi Gratis, Harga Tanah Naik 2×, Santet Orang, Malaikat Penolong, Gempa Bumi, Kena Gusur, Kebakaran Rumah, Jalan Rusak*), efek durasi giliran (*Orang Dalam, Mati Lampu, Memuliakan Tamu, Diskon Beli Tanah 50%*), dan konfigurasi balancing terpusat (`CardConfig`).
   - **🦺 Tukang Parkir Mendadak**: Peluang kecil (`4%`, dapat diatur di `CardConfig`) saat mendarat di petak mana pun untuk tiba-tiba muncul tukang parkir dengan biaya santai `Rp 50.000` (suara pluit online + banner celotehan, tidak pernah memicu kebangkrutan).
-  - **Menang & Lelang Bangkrut Diskon 70%**: Menang hanya saat semua pemain lain bangkrut. Seluruh aset pemain bangkrut masuk ke Bank dan langsung dilelang **paket sebaris** (per sisi papan) dengan harga awal **diskon 70%**.
+  - **Menang & Lelang Bangkrut Diskon 70%**: Menang saat semua pemain lain bangkrut, atau terkaya saat batas ronde habis. Seluruh aset pemain bangkrut masuk ke Bank dan langsung dilelang **paket sebaris** (per sisi papan) dengan harga awal **diskon 70%**.
 
 ## Cara Menjalankan
-```powershell
-cd e:\pro-jeck\monopoli-banda-aceh
-cargo run
-```
-Lalu buka `http://localhost:3000` di browser (atau bagikan alamat LAN `http://<IP-LAN>:3000` ke teman satu Wi-Fi).
 
-## Menjalankan Unit Test
-```powershell
+**Tanpa instal Rust:** unduh binary untuk Windows / Linux / macOS dari halaman *Releases* (tersedia setelah tag versi pertama dibuat), lalu jalankan.
+
+**Dari kode sumber:**
+```bash
+cargo run --release
+```
+
+**Docker:**
+```bash
+docker build -t monopoli-banda-aceh .
+docker run -d --restart unless-stopped -p 3000:3000 monopoli-banda-aceh
+```
+
+Lalu buka `http://localhost:3000`. Port bisa diganti lewat variabel `PORT`.
+
+## Main Bareng
+- **Satu Wi-Fi:** bagikan alamat LAN yang tampil di terminal (`http://<IP-LAN>:3000`) atau tekan **Salin Link** di lobby. Kalau teman tidak bisa membuka, izinkan port 3000 di firewall komputer host.
+- **Beda jaringan:** arahkan tunnel atau reverse proxy yang mendukung WebSocket ke port 3000, misalnya:
+  ```bash
+  cloudflared tunnel --url http://localhost:3000
+  ```
+  Buka alamat publiknya lalu buat room dari sana, supaya **Salin Link** ikut memakai alamat itu.
+
+State permainan hanya disimpan di memori: kalau server dimatikan, room yang sedang berjalan hilang.
+
+## Pengembangan
+```bash
 cargo test
 ```
+Lihat [CONTRIBUTING.md](CONTRIBUTING.md) untuk alur kerja dan peta kode. Rilis baru dibuat dengan mendorong tag `v*`.
