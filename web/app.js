@@ -51,7 +51,7 @@
   }
 
   // ---------- Bespoke Banda Aceh Region Mini SVG Artwork ----------
-  function tileArtSvg(art, size = 22) {
+  function tileArtSvg(art, size = 28) {
     const map = {
       mosque: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4c-3.5 2.5-6 5-6 8h12c0-3-2.5-5.5-6-8Z" fill="#1e3a8a"/><rect x="6" y="12" width="16" height="10" rx="1" fill="#e2e8f0" stroke="#1e3a8a" stroke-width="1.4"/><path d="M12 22v-5a2 2 0 0 1 4 0v5" fill="#1e3a8a"/><rect x="3" y="9" width="2.5" height="13" fill="#d97706"/><rect x="22.5" y="9" width="2.5" height="13" fill="#d97706"/></svg>`,
       gunongan: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4l3 5-2 1 4 5-2 1 5 6H6l5-6-2-1 4-5-2-1 3-5Z" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/><rect x="4" y="22" width="20" height="3" rx="1" fill="#c89b3c"/></svg>`,
@@ -85,6 +85,8 @@
       penghitaman: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10.5" fill="#18181b" stroke="#dc2626" stroke-width="1.8"/><path d="M15.5 5 8.5 15h5.2L12.5 23l7-10h-5.2L15.5 5Z" fill="#ef4444" stroke="#fca5a5" stroke-width="0.6"/></svg>`,
       tax: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10" fill="#1e293b" stroke="#d97706" stroke-width="1.8"/><text x="14" y="18.5" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="900">Rp</text></svg>`,
       sabang: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4v11h8L14 4Z" fill="#f5d68a"/><path d="M13 6L7 15h6V6Z" fill="#bae6fd"/><path d="M4 17h20l-2.5 4.5h-15L4 17Z" fill="#fff"/><path d="M3 24c4-1.5 8 1.5 11 0s7-1.5 11 0" stroke="#7dd3fc" stroke-width="1.8" fill="none"/></svg>`,
+      start: `<svg viewBox="0 0 28 28" width="${size}" height="${size}" fill="none" stroke="#b3261e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M25 14H4M11 6l-8 8 8 8"/></svg>`,
+      jail: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="4" y="4" width="20" height="20" rx="2" fill="#f0a040"/><circle cx="14" cy="12" r="4" fill="#3a2a1c"/><path d="M7 24c0-5 3-7 7-7s7 2 7 7Z" fill="#3a2a1c"/><path d="M4 4h20v20H4ZM9 4v20M14 4v20M19 4v20" fill="none" stroke="#2c3438" stroke-width="1.8"/></svg>`,
       bonus: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 3l2.9 6 6.6.9-4.8 4.6 1.2 6.5L14 17.8 8.1 21l1.2-6.5L4.5 9.9l6.6-.9L14 3Z" fill="#f59e0b" stroke="#78350f" stroke-width="1.3"/></svg>`,
     };
     return map[art] || map.shophouse;
@@ -100,15 +102,16 @@
     chat: [],
     serverInfo: null,
     capacity: 4,
-    // Di layar HP papan datar jauh lebih terbaca; 3D tetap bisa dinyalakan dari toolbar
-    camera3D: !window.matchMedia("(max-width: 700px)").matches,
+    // Papan datar saat main supaya semua petak terbaca; pilihan 3D diingat per perangkat
+    camera3D: localStorage.getItem("monopoli_camera") === "3d",
     cam: { rotX: 28, rotZ: -7, zoom: 0.96, panX: 0, panY: 0 },
     soundOn: true,
     selectedTileId: null,
-    playersCollapsed: false,
     activityOpen: false,
     activeActTab: "log",
     lastPopupSeq: 0,
+    lastTradeId: 0,
+    turnEndsAt: null,
     lastParkingSeq: 0,
     lastDiceSeq: 0,
     lastPlacedDiceSeq: -1,
@@ -123,6 +126,11 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+
+  function icon(name, size = 18) {
+    return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${window.ICONS[name] || ""}</svg>`;
+  }
 
   // ---------- Online SFX Audio Assets (0ms AudioBuffer for CORS assets + Pre-warmed HTMLAudio Pool) ----------
   const SFX_URLS = {
@@ -246,13 +254,9 @@
     const positive = delta > 0;
     const pill = document.createElement("div");
     pill.className = `cash-delta-pill ${positive ? "plus" : "minus"}`;
-    const sign = positive ? "+" : "-";
-    const icon = positive ? "💰" : "💸";
-    const who = isMe ? "Kas Kamu" : esc(playerName);
     pill.innerHTML = `
-      <span>${icon}</span>
-      <span>${who}</span>
-      <span class="delta-amt">${sign}${formatRp(Math.abs(delta))}</span>`;
+      <span>${isMe ? "Kasmu" : esc(playerName)}</span>
+      <strong>${positive ? "+" : "-"}${formatRp(Math.abs(delta))}</strong>`;
     area.appendChild(pill);
     setTimeout(() => pill.remove(), 3000);
   }
@@ -304,20 +308,16 @@
 
   function showParkingAmbushBanner(ambush) {
     playWhistleSound();
-    const player = state.game?.players[ambush.player_id];
-    const pname = player ? player.name : "Pemain";
+    const pname = state.game?.players[ambush.player_id]?.name || "Pemain";
     const el = document.createElement("div");
     el.className = "toast parkir-toast";
-    const feeText =
-      ambush.amount > 0
-        ? `<strong style="color:#facc15">-${formatRp(ambush.amount)}</strong> ke Tukang Parkir`
-        : `<span style="color:#fde68a">Dompet kosong — diikhlaskan dulu!</span>`;
+    const fee = ambush.amount > 0 ? `bayar parkir ${formatRp(ambush.amount)}` : "dompetnya kosong, jadi diikhlaskan";
     el.innerHTML = `
-      <div style="font-size:1.65rem;line-height:1">🦺</div>
-      <div style="font-size:0.79rem;line-height:1.4">
-        <div style="font-weight:900;color:#facc15;letter-spacing:0.4px">TUKANG PARKIR MENDADAK • ${esc(ambush.tile_name)}</div>
-        <div><strong>${esc(pname)}</strong> bayar ${feeText}</div>
-        <div style="color:#d6d3c4;font-style:italic;margin-top:2px">"${esc(ambush.quip)}"</div>
+      <span class="parkir-sign">P</span>
+      <div>
+        <strong>Tukang parkir di ${esc(ambush.tile_name)}</strong>
+        <div>${esc(pname)} ${fee}</div>
+        <div class="parkir-quip">“${esc(ambush.quip)}”</div>
       </div>`;
     $("toastArea").appendChild(el);
     setTimeout(() => el.remove(), 5800);
@@ -349,26 +349,23 @@
     const slab = $("boardSlab");
     if (!slab) return;
     const { rotX, rotZ, zoom, panX, panY } = state.cam;
-    if (state.camera3D) {
-      slab.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${zoom}) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`;
-      slab.style.setProperty("--pawn-counter-x", `${-Math.round(rotX * 0.7)}deg`);
-      const depth = Math.max(4, Math.round(rotX * 0.42));
-      slab.style.boxShadow = `${-Math.round(depth * 0.45)}px ${depth}px 0 #7b5b1e, ${-Math.round(depth * 0.8)}px ${depth + 7}px 0 #45310f, 0 ${depth + 26}px 68px rgba(0,0,0,0.82)`;
-    } else {
-      slab.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${zoom}) rotateX(0deg) rotateZ(0deg)`;
-      slab.style.setProperty("--pawn-counter-x", "0deg");
-      slab.style.boxShadow = `0 20px 55px rgba(0, 0, 0, 0.68)`;
-    }
+    slab.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${zoom}) rotateX(${rotX}deg) rotateZ(${rotZ}deg)`;
+    slab.style.setProperty("--pawn-counter-x", `${-Math.round(rotX * 0.7)}deg`);
+    // Tebal papan ikut terlihat hanya saat meja dimiringkan
+    const depth = Math.round(rotX * 0.42);
+    slab.style.boxShadow =
+      depth > 0
+        ? `${-Math.round(depth * 0.3)}px ${depth}px 0 #0f3528, 0 ${depth + 24}px 56px rgba(0,0,0,0.55)`
+        : "0 2px 0 #0f3528, 0 18px 44px rgba(0,0,0,0.5)";
   }
 
   function resetCamera(forPlaying = false) {
-    if (state.camera3D) {
-      state.cam = forPlaying
-        ? { rotX: 25, rotZ: -5, zoom: 0.98, panX: 0, panY: 0 }
-        : { rotX: 30, rotZ: -8, zoom: 0.94, panX: 0, panY: 0 };
-    } else {
-      state.cam = { rotX: 0, rotZ: 0, zoom: 0.98, panX: 0, panY: 0 };
-    }
+    // Halaman awal memamerkan papan miring; saat main papan datar supaya semua petak terbaca
+    const tilted = forPlaying ? state.camera3D : !isPhone();
+    if (!tilted) state.cam = { rotX: 0, rotZ: 0, zoom: 1, panX: 0, panY: 0 };
+    else if (forPlaying) state.cam = { rotX: 28, rotZ: 0, zoom: 0.94, panX: 0, panY: -12 };
+    else state.cam = { rotX: 38, rotZ: -14, zoom: 0.94, panX: 0, panY: 0 };
+    $("btnToggle3D").classList.toggle("active", forPlaying && state.camera3D);
     applyCameraTransform();
   }
 
@@ -405,7 +402,7 @@
       // Ignore drags starting on HUD panels / buttons / modals
       if (
         e.target.closest(
-          ".floating-toolbar, .hud-top-left, .hud-top-center, .hud-right-players, .property-drawer, .activity-dock, .action-dock, .modal"
+          ".hud-top-bar, .hud-right-players, .property-drawer, .activity-dock, .action-dock, .modal"
         )
       ) {
         return;
@@ -825,7 +822,7 @@
     });
     ws.addEventListener("close", () => {
       if (state.roomCode && state.token) {
-        toast("Koneksi terputus. Menyambung ulang...", true);
+        toast("Koneksi terputus, menyambung ulang", true);
         setTimeout(() => {
           if (state.roomCode && state.token) {
             const saved = loadSavedSession();
@@ -868,6 +865,7 @@
       const hadState = Boolean(state.game);
       const wasPlaying = Boolean(state.game && state.game.phase.phase !== "lobby");
       const wasFinished = Boolean(state.game && state.game.phase.phase === "finished");
+      const wasAutopilot = Boolean(state.game?.players[state.playerId]?.autopilot);
       const prevPopupSeq = state.lastPopupSeq;
       const prevParkingSeq = state.lastParkingSeq;
       const prevDiceSeq = state.lastDiceSeq;
@@ -876,6 +874,11 @@
       state.roomCode = msg.room_code;
       state.game = msg.state;
       state.chat = msg.chat || [];
+      state.turnEndsAt = msg.turn_ms_left == null ? null : performance.now() + msg.turn_ms_left;
+      announceNewTrades(hadState);
+      if (hadState && !wasAutopilot && state.game.players[state.playerId]?.autopilot) {
+        toast("Giliranmu jalan otomatis. Tekan tombol robot di atas untuk main lagi");
+      }
 
       const isNowPlaying = state.game.phase.phase !== "lobby";
       if (!wasPlaying && isNowPlaying) {
@@ -1069,44 +1072,37 @@
     $("btnStartGame").disabled = g.players.length < 2;
     $("lobbyWaitText").textContent = isHost
       ? g.players.length < 2
-        ? "Minimal 2 orang ya buat mulai — ajak teman atau tambah Bot AI."
-        : "Udah siap nih! Klik Mulai Main kapan aja."
-      : "Nunggu host mulai main...";
+        ? "Minimal dua pemain. Ajak teman atau tambah bot"
+        : "Semua sudah siap"
+      : "Nunggu host mulai main";
 
-    $("lobbyPlayersList").innerHTML = g.players
-      .map((p) => {
-        const tags = [];
-        if (p.id === g.host_id) tags.push("Host");
-        if (p.is_bot) tags.push("Bot AI");
-        if (p.id === state.playerId) tags.push("Kamu");
-        if (!p.connected) tags.push("📴 Terputus");
-        const removeBtn =
-          isHost && p.id !== state.playerId
-            ? `<button class="btn-danger-sm" data-kick="${p.id}">${p.is_bot ? "Hapus" : "Keluarkan"}</button>`
-            : "";
-        return `
-          <div class="hud-player-card" style="padding:8px 10px">
-            <div class="hud-p-top">
-              <div class="chess-avatar" style="background:${p.color};width:32px;height:32px">${chessSvg(p.token_id, 17)}</div>
-              <div style="flex:1;min-width:0">
-                <div class="hud-p-name">${esc(p.name)}</div>
-                <div class="muted-xs">${esc(p.token_label)}${tags.length ? " • " + tags.join(", ") : ""}</div>
-              </div>
-              ${removeBtn}
-            </div>
-          </div>`;
-      })
-      .join("");
-
+    const seats = g.players.map((p) => {
+      const tags = [p.token_label];
+      if (p.id === g.host_id) tags.push("Host");
+      if (p.is_bot) tags.push("Bot");
+      if (!p.connected) tags.push("Terputus");
+      const removeBtn =
+        isHost && p.id !== state.playerId
+          ? `<button class="icon-btn" data-kick="${p.id}" title="Keluarkan ${esc(p.name)}" aria-label="Keluarkan ${esc(p.name)}">${icon("x", 16)}</button>`
+          : "";
+      return `
+        <div class="seat">
+          ${avatar(p, 36)}
+          <div class="seat-main">
+            <div class="seat-name">${esc(p.name)}${p.id === state.playerId ? `<span class="you-tag">Kamu</span>` : ""}</div>
+            <div class="muted-xs">${esc(tags.join(", "))}</div>
+          </div>
+          ${removeBtn}
+        </div>`;
+    });
+    for (let i = g.players.length; i < (g.max_players || 6); i += 1) {
+      seats.push(`<div class="seat empty"><div class="seat-hole"></div><div class="muted-xs">Kursi kosong</div></div>`);
+    }
+    $("lobbyPlayersList").innerHTML = seats.join("");
     $("lobbyPlayersList").querySelectorAll("[data-kick]").forEach((btn) => {
       btn.addEventListener("click", () => kickPlayer(Number(btn.dataset.kick)));
     });
 
-    $("roundLimitLabel").textContent = g.round_limit ? `${g.round_limit} Ronde` : "Sampai Bangkrut";
-    document.querySelectorAll("[data-rounds]").forEach((pill) => {
-      pill.classList.toggle("active", (Number(pill.dataset.rounds) || null) === (g.round_limit ?? null));
-      pill.disabled = !isHost;
-    });
   }
 
   function kickPlayer(pid) {
@@ -1134,24 +1130,19 @@
           placeDieStatic($("die2"), g.last_dice[1], 30, 10);
           state.lastPlacedDiceSeq = g.dice_seq;
         }
-        const sum = g.last_dice[0] + g.last_dice[1];
-        const roller =
-          g.last_dice_player !== null && g.last_dice_player !== undefined
-            ? g.players[g.last_dice_player]?.name
-            : "";
-        $("centerStatusPill").textContent = `🎲 ${roller ? roller + ": " : ""}${g.last_dice[0]} + ${g.last_dice[1]} = ${sum}${g.last_dice[0] === g.last_dice[1] ? " (Kembar!)" : ""}`;
+        const roller = g.players[g.last_dice_player ?? -1]?.name;
+        const double = g.last_dice[0] === g.last_dice[1] ? ", kembar" : "";
+        $("centerStatusPill").textContent = `${roller ? `${roller} dapat ` : ""}${g.last_dice[0] + g.last_dice[1]}${double}`;
       } else {
         placeDieStatic($("die1"), 5, -30, -6);
         placeDieStatic($("die2"), 4, 30, 10);
-        $("centerStatusPill").textContent = "⛵ Sabang (Kanan Atas) 1.000k • 🎁 Bonus (Kiri Atas)";
+        $("centerStatusPill").textContent = "";
       }
     }
 
     if (g) {
-      const pc = $("deckPemutihanCount");
-      const hc = $("deckPenghitamanCount");
-      if (pc) pc.textContent = String(g.pemutihan_remaining ?? 17);
-      if (hc) hc.textContent = String(g.penghitaman_remaining ?? 17);
+      $("deckPemutihanCount").textContent = String(g.pemutihan_remaining ?? 17);
+      $("deckPenghitamanCount").textContent = String(g.penghitaman_remaining ?? 17);
     }
 
     const activePlayerPos =
@@ -1173,99 +1164,66 @@
       if (tile.kind === "pemutihan") el.classList.add("tile-pemutihan");
       if (tile.kind === "penghitaman") el.classList.add("tile-penghitaman");
       if (st.mortgaged) el.classList.add("mortgaged");
-      if (st.double_rent_turns > 0) el.classList.add("tile-boosted");
       if (st.broken_road_turns > 0) el.classList.add("tile-broken");
       if (tile.id === activePlayerPos) el.classList.add("active-tile");
       if (tile.id === state.selectedTileId) el.classList.add("selected-tile");
       el.style.gridColumn = String(pos.col);
       el.style.gridRow = String(pos.row);
-      el.title = `${tile.name} — Klik untuk Sertifikat`;
+      el.title = tile.name;
 
-      if (tile.kind === "start") {
+      const corner = {
+        start: ["Mulai", "Terima 2.000k", "start"],
+        jail: ["Penjara", "Hanya lewat", "jail"],
+        bonus: ["Bonus", `Pot ${g ? formatCompact(g.bonus_pot) : "500k"}`, "bonus"],
+        sabang: ["Sabang", "Tiket 1.000k", "sabang"],
+      }[tile.kind];
+
+      if (corner) {
         el.innerHTML = `
           <div class="corner-body">
-            <div class="tile-name" style="font-size:0.74rem;color:#14532d">MULAI</div>
-            <div style="font-size:1.35rem;line-height:1;color:#16a34a;font-weight:900">←</div>
-          </div>
-          <div class="corner-banner">+2.000k</div>`;
-      } else if (tile.kind === "jail") {
-        el.innerHTML = `
-          <div class="corner-body">
-            <div class="tile-name">PENJARA</div>
-            <div style="font-size:1.25rem;line-height:1">⛓️</div>
-          </div>
-          <div class="corner-banner">HANYA LEWAT</div>`;
-      } else if (tile.kind === "bonus") {
-        const potTxt = g ? formatCompact(g.bonus_pot) : "500k";
-        el.innerHTML = `
-          <div class="corner-body">
-            <div class="tile-art">${tileArtSvg("bonus", 24)}</div>
-            <div class="tile-name">BONUS</div>
-            <div class="corner-sub">Upgrade Gratis</div>
-          </div>
-          <div class="corner-banner">POT ${potTxt}</div>`;
-      } else if (tile.kind === "sabang") {
-        el.innerHTML = `
-          <div class="corner-body">
-            <div class="tile-art">${tileArtSvg("sabang", 24)}</div>
-            <div class="tile-name">SABANG</div>
-            <div class="corner-sub">Pulau Weh</div>
-          </div>
-          <div class="corner-banner">TIKET 1.000k → BANK</div>`;
+            <div class="tile-name">${corner[0]}</div>
+            <div class="tile-art">${tileArtSvg(corner[2])}</div>
+            <div class="tile-price">${corner[1]}</div>
+          </div>`;
       } else {
         let bandHtml = "";
         if (tile.kind === "property") {
-          const color = GROUP_COLORS[tile.group] || "#888";
-          let buildings = "";
-          if (st.houses === 5) {
-            buildings = `<span class="hotel-pip" title="Hotel"></span>`;
-          } else if (st.houses > 0) {
-            buildings = Array.from({ length: st.houses })
-              .map(() => `<span class="house-pip" title="Rumah"></span>`)
-              .join("");
-          }
-          bandHtml = `<div class="color-band" style="background:${color}">${buildings}</div>`;
+          const buildings =
+            st.houses === 5
+              ? `<span class="hotel-pip" title="Hotel"></span>`
+              : `<span class="house-pip" title="Rumah"></span>`.repeat(st.houses || 0);
+          bandHtml = `<div class="color-band" style="background:${GROUP_COLORS[tile.group] || "#888"}">${buildings}</div>`;
         }
-
-        let barHtml = "";
-        if (tile.kind === "property" || tile.kind === "transport" || tile.kind === "utility") {
-          barHtml = `<div class="tile-price-bar">${formatCompact(tile.price)}</div>`;
-        } else if (tile.kind === "pemutihan") {
-          barHtml = `<div class="tile-price-bar accent-pemutihan">POSITIF</div>`;
-        } else if (tile.kind === "penghitaman") {
-          barHtml = `<div class="tile-price-bar accent-penghitaman">NEGATIF</div>`;
-        } else if (tile.kind === "tax") {
-          barHtml = `<div class="tile-price-bar accent-red">-${formatCompact(tile.amount)}</div>`;
-        }
-
+        const price =
+          tile.kind === "tax"
+            ? formatCompact(tile.amount)
+            : tile.price
+              ? formatCompact(tile.price)
+              : "Ambil kartu";
+        const longWord = tile.name.split(" ").some((w) => w.length >= 10);
         el.innerHTML = `
           ${bandHtml}
           <div class="tile-inner">
-            <div class="tile-name">${esc(tile.name)}</div>
-            <div class="tile-art">${tileArtSvg(tile.art, 20)}</div>
-            ${barHtml}
+            <div class="tile-name${longWord ? " long" : ""}">${esc(tile.name)}</div>
+            <div class="tile-art">${tileArtSvg(tile.art)}</div>
+            <div class="tile-price">${st.mortgaged ? "Digadai" : price}</div>
           </div>`;
       }
 
       if (g && st.owner !== null && st.owner !== undefined) {
-        const dot = document.createElement("div");
-        dot.className = "owner-dot";
-        dot.style.background = g.players[st.owner]?.color || "#333";
-        dot.title = `Pemilik: ${g.players[st.owner]?.name || ""}`;
-        el.appendChild(dot);
+        const mark = document.createElement("div");
+        mark.className = "owner-strip";
+        mark.style.background = g.players[st.owner]?.color || "#333";
+        el.title = `${tile.name}, milik ${g.players[st.owner]?.name || ""}`;
+        el.appendChild(mark);
       }
 
-      if (st.double_rent_turns > 0) {
+      if (st.double_rent_turns > 0 || st.broken_road_turns > 0) {
+        const boosted = st.double_rent_turns > 0;
         const tag = document.createElement("div");
-        tag.className = "tile-status-tag boost";
-        tag.textContent = "2×";
-        tag.title = "Harga Tanah Naik: Sewa 2× lipat!";
-        el.appendChild(tag);
-      } else if (st.broken_road_turns > 0) {
-        const tag = document.createElement("div");
-        tag.className = "tile-status-tag broken";
-        tag.textContent = "🚧";
-        tag.title = `Jalan Rusak: Bebas sewa (${st.broken_road_turns} putaran)`;
+        tag.className = `tile-status-tag ${boosted ? "boost" : "broken"}`;
+        tag.innerHTML = boosted ? "2×" : icon("construction", 12);
+        tag.title = boosted ? "Sewa naik dua kali lipat" : `Jalan rusak, bebas sewa ${st.broken_road_turns} putaran lagi`;
         el.appendChild(tag);
       }
 
@@ -1275,7 +1233,7 @@
         );
         if (standing.length > 0) {
           const pawns = document.createElement("div");
-          pawns.className = "pawns-layer";
+          pawns.className = `pawns-layer${standing.length > 2 ? " crowded" : ""}`;
           standing.forEach((p) => {
             const pawn = document.createElement("div");
             pawn.className =
@@ -1283,11 +1241,10 @@
               (p.id === g.current_turn ? " current-turn-pawn" : "") +
               (state.hoppingPlayer === p.id ? " hopping" : "");
             pawn.style.setProperty("--pawn-color", p.color);
+            pawn.title = p.name;
             pawn.innerHTML = `
               <div class="pawn-shadow"></div>
-              <div class="pawn-base">
-                <div class="pawn-figure">${chessSvg(p.token_id, 15)}</div>
-              </div>`;
+              <div class="pawn-base"><div class="pawn-figure">${chessSvg(p.token_id, 18)}</div></div>`;
             pawns.appendChild(pawn);
           });
           el.appendChild(pawns);
@@ -1297,10 +1254,51 @@
       el.addEventListener("click", (e) => {
         if (suppressNextTileClick) return;
         e.stopPropagation();
-        openPropertyDrawer(tile.id);
+        if (state.selectedTileId === tile.id) closePropertyDrawer();
+        else openPropertyDrawer(tile.id);
       });
       container.appendChild(el);
     });
+  }
+
+  function avatar(p, size) {
+    return `<div class="chess-avatar" style="background:${p.color};width:${size}px;height:${size}px">${chessSvg(p.token_id, Math.round(size * 0.58))}</div>`;
+  }
+
+  // 28 petak yang bisa dimiliki, dikelompokkan per set: sekali lihat ketahuan siapa hampir lengkap
+  function deedTracker(g, p) {
+    const groups = Object.entries(GROUP_TILES).map(([name, ids]) => [GROUP_COLORS[name], ids]);
+    groups.push(["#9c9488", [5, 15, 25, 35]], ["#7fb0c9", [12, 28]]);
+    return groups
+      .map(([color, ids]) => {
+        const pips = ids.map((tid) => {
+          const st = g.tile_states[tid];
+          const name = esc(g.board[tid].name);
+          if (st.owner !== p.id) return `<span class="deed-pip" style="--c:${color}"></span>`;
+          const built = st.houses === 5 ? ", hotel" : st.houses > 0 ? `, ${st.houses} rumah` : "";
+          return `<button class="deed-pip owned${st.mortgaged ? " pawned" : ""}" style="--c:${color}" data-inspect-tile="${tid}" title="${name}${built}" aria-label="${name}${built}"></button>`;
+        });
+        return `<span class="deed-set">${pips.join("")}</span>`;
+      })
+      .join("");
+  }
+
+  function playerBadges(p) {
+    const list = [];
+    if (p.bankrupt) return ["Bangkrut"];
+    if (!p.connected) list.push("Terputus");
+    if (p.in_jail) list.push("Di Penjara");
+    if (p.laps_completed === 0) list.push("Putaran pertama");
+    if (p.autopilot) list.push("Otomatis");
+    if (p.skip_turns > 0) list.push(`Lewat ${p.skip_turns} giliran`);
+    if (p.mati_lampu_turns > 0) list.push("Mati lampu");
+    if (p.orang_dalam_turns > 0) list.push("Orang dalam");
+    if (p.memuliakan_tamu_active) list.push("Memuliakan tamu");
+    if (p.land_discount_pct > 0) list.push(`Diskon tanah ${p.land_discount_pct}%`);
+    if (p.free_upgrades > 0) list.push(`${p.free_upgrades} upgrade gratis`);
+    if (p.tax_waiver_cards > 0) list.push(`${p.tax_waiver_cards} bebas pajak`);
+    if (p.jail_free_cards > 0) list.push(`${p.jail_free_cards} bebas penjara`);
+    return list;
   }
 
   // ---------- Gameplay Floating HUD ----------
@@ -1311,123 +1309,89 @@
 
     $("hudRoomCode").textContent = state.roomCode;
     $("hudRoundPill").textContent = g.round_limit
-      ? `Ronde ${g.round_number}/${g.round_limit}`
+      ? `Ronde ${g.round_number} dari ${g.round_limit}`
       : `Ronde ${g.round_number}`;
     $("hudPotAmount").textContent = formatRp(g.bonus_pot);
 
-    // Top-center turn pill
     const ph = g.phase;
-    let phaseLabel = "Bermain";
-    if (ph.phase === "awaiting_roll") phaseLabel = "Kocok Dadu";
-    else if (ph.phase === "awaiting_buy_decision") phaseLabel = "Beli / Lelang";
-    else if (ph.phase === "awaiting_card_choice") phaseLabel = "Pilih Target Kartu";
-    else if (ph.phase === "awaiting_tax_decision") phaseLabel = "Pemutihan Pajak?";
-    else if (ph.phase === "auction") phaseLabel = ph.is_bankruptcy_package ? "Lelang Bank -70%" : "Lelang";
-    else if (ph.phase === "debt_resolution") phaseLabel = "Lunasi Utang";
-    else if (ph.phase === "awaiting_end_turn") phaseLabel = "Akhiri Giliran";
-    else if (ph.phase === "finished") phaseLabel = "Selesai";
+    const phaseLabel =
+      {
+        awaiting_roll: "Kocok dadu",
+        awaiting_buy_decision: "Beli atau lelang",
+        awaiting_card_choice: "Pilih target kartu",
+        awaiting_tax_decision: "Bayar pajak",
+        auction: ph.is_bankruptcy_package ? "Lelang sitaan" : "Lelang",
+        debt_resolution: "Lunasi utang",
+        awaiting_end_turn: "Akhiri giliran",
+        finished: "Selesai",
+      }[ph.phase] || "Bermain";
 
     $("hudTurnLabel").textContent =
       ph.phase === "finished"
-        ? `🏆 ${g.players[ph.winner_id]?.name} Menang!`
+        ? `${g.players[ph.winner_id]?.name} menang`
         : isMyTurn
           ? "Giliranmu"
           : `Giliran ${cur.name}`;
     $("hudPhaseChip").textContent = phaseLabel;
-    document.title = isMyTurn && ph.phase !== "finished" ? `🔔 Giliranmu! — ${PAGE_TITLE}` : PAGE_TITLE;
+    document.title = isMyTurn && ph.phase !== "finished" ? `Giliranmu | ${PAGE_TITLE}` : PAGE_TITLE;
 
     const me = g.players[state.playerId];
     const canAutopilot = Boolean(me && !me.bankrupt && ph.phase !== "finished");
     $("btnAutopilot").classList.toggle("hidden", !canAutopilot);
     $("btnAutopilot").classList.toggle("active", Boolean(me?.autopilot));
-    $("hudTurnDot").style.background = isMyTurn ? "#38bdf8" : cur.color;
+    $("hudTurnDot").style.background = cur.color;
+    renderTurnClock();
+    $("actionDock").classList.toggle("my-turn", isMyTurn && ph.phase !== "finished");
 
-    // Right Floating Players Panel
-    $("hudPlayerCount").textContent = g.players.length;
     $("playersList").innerHTML = g.players
       .map((p) => {
-        const ownedTiles = g.board.filter((t) => g.tile_states[t.id].owner === p.id);
-        const worth = calcNetWorth(g, p);
         const cls = ["hud-player-card"];
         if (p.id === g.current_turn && !p.bankrupt) cls.push("active-turn");
         if (p.bankrupt) cls.push("bankrupt");
 
-        const badges = [];
-        if (p.laps_completed === 0 && !p.bankrupt) badges.push("⏳ Putaran 1");
-        if (p.in_jail) badges.push("⛓️ Penjara");
-        if (p.tax_waiver_cards > 0) badges.push(`🛡️×${p.tax_waiver_cards} Pajak`);
-        if (p.jail_free_cards > 0) badges.push(`🗝️×${p.jail_free_cards} Bebas`);
-        if (p.free_upgrades > 0) badges.push(`🎁×${p.free_upgrades} Upgrade`);
-        if (p.land_discount_pct > 0) badges.push(`🏷️ Diskon ${p.land_discount_pct}%`);
-        if (p.orang_dalam_turns > 0) badges.push("🕶️ Orang Dalam");
-        if (p.memuliakan_tamu_active) badges.push("🍽️ Muliakan Tamu");
-        if (p.mati_lampu_turns > 0) badges.push("🔌 Mati Lampu");
-        if (p.skip_turns > 0) badges.push(`⏭️ Skip×${p.skip_turns}`);
-        if (p.is_bot) badges.push("Bot");
-        if (!p.connected) badges.push("📴 Terputus");
-        if (p.autopilot) badges.push("🤖 Otomatis");
-        if (p.bankrupt) badges.push("BANGKRUT");
+        const buttons = [];
+        if (p.id !== state.playerId && !p.bankrupt && ph.phase !== "finished") {
+          const canModerate = state.playerId === g.host_id && !p.is_bot;
+          if (canModerate && !p.autopilot) {
+            buttons.push(`<button class="icon-btn" data-afk="${p.id}" title="Jalankan giliran ${esc(p.name)} otomatis" aria-label="Jalankan giliran ${esc(p.name)} otomatis">${icon("bot", 16)}</button>`);
+          }
+          if (canModerate) {
+            buttons.push(`<button class="icon-btn" data-kick="${p.id}" title="Keluarkan ${esc(p.name)}" aria-label="Keluarkan ${esc(p.name)}">${icon("x", 16)}</button>`);
+          }
+          buttons.push(`<button class="icon-btn" data-quick-trade="${p.id}" title="Trade dengan ${esc(p.name)}" aria-label="Trade dengan ${esc(p.name)}">${icon("arrow-left-right", 16)}</button>`);
+        }
 
-        const chips = ownedTiles.length
-          ? `<div class="hud-p-props">${ownedTiles
-              .map((t) => {
-                const col = t.group ? GROUP_COLORS[t.group] : t.kind === "transport" ? "#64748b" : "#38bdf8";
-                const h = g.tile_states[t.id].houses;
-                const hMark = h === 5 ? " 🏨" : h > 0 ? ` 🏠${h}` : "";
-                return `<span class="mini-prop-chip" style="border-left-color:${col}" data-inspect-tile="${t.id}">${esc(t.name)}${hMark}</span>`;
-              })
-              .join("")}</div>`
-          : "";
-
-        const tradeBtn =
-          p.id !== state.playerId && !p.bankrupt
-            ? `<button class="hud-p-trade-icon" data-quick-trade="${p.id}" title="Tawar Trade ke ${esc(p.name)}">⇄</button>`
-            : "";
-
-        const canModerate =
-          state.playerId === g.host_id &&
-          p.id !== state.playerId &&
-          !p.is_bot &&
-          !p.bankrupt &&
-          ph.phase !== "finished";
-        const hostBtns = canModerate
-          ? `<span class="hud-p-host-btns">${p.autopilot ? "" : `<button class="hud-p-trade-icon" data-afk="${p.id}" title="Pemain AFK: jalankan gilirannya otomatis">🤖</button>`}
-             <button class="hud-p-trade-icon" data-kick="${p.id}" title="Keluarkan ${esc(p.name)}">✕</button></span>`
-          : "";
-
+        const where = [g.board[p.position]?.name || "", ...playerBadges(p)];
         return `
           <div class="${cls.join(" ")}" data-player-card-id="${p.id}">
             <div class="hud-p-top">
-              <div class="chess-avatar" style="background:${p.color}">${chessSvg(p.token_id, 20)}</div>
-              <div style="flex:1;min-width:0">
+              ${avatar(p, 36)}
+              <div class="hud-p-main">
                 <div class="hud-p-name-row">
                   <span class="hud-p-name">${esc(p.name)}</span>
-                  ${p.id === state.playerId ? `<span class="you-tag">KAMU</span>` : ""}
+                  ${p.id === state.playerId ? `<span class="you-tag">Kamu</span>` : p.is_bot ? `<span class="you-tag">Bot</span>` : ""}
                 </div>
-                <div class="hud-p-cash">${formatRp(p.cash)}</div>
-                <div class="hud-p-sub">
-                  <span>Net ${formatCompact(worth)}</span>
-                  <span>📍 ${esc(g.board[p.position]?.name || "")}</span>
-                </div>
+                <div class="hud-p-sub" title="${esc(where.join(", "))}">${esc(where.join(", "))}</div>
               </div>
-              ${tradeBtn}
+              <div class="hud-p-money" title="Kekayaan bersih ${formatRp(calcNetWorth(g, p))}">
+                <div class="hud-p-cash">${formatRp(p.cash)}</div>
+                <div class="hud-p-net">Total ${formatRp(calcNetWorth(g, p))}</div>
+              </div>
             </div>
             <div class="hud-p-foot">
-              <span class="muted-xs">${badges.join(" • ")}</span>
-              ${hostBtns}
+              <div class="deed-tracker">${deedTracker(g, p)}</div>
+              <div class="hud-p-actions">${buttons.join("")}</div>
             </div>
-            ${chips}
           </div>`;
       })
       .join("");
 
-    document.querySelectorAll("[data-inspect-tile]").forEach((el) => {
+    $("playersList").querySelectorAll("[data-inspect-tile]").forEach((el) => {
       el.addEventListener("click", () => openPropertyDrawer(Number(el.dataset.inspectTile)));
     });
-    document.querySelectorAll("[data-quick-trade]").forEach((btn) => {
+    $("playersList").querySelectorAll("[data-quick-trade]").forEach((btn) => {
       btn.addEventListener("click", () => openTradeModal(Number(btn.dataset.quickTrade)));
     });
-
     $("playersList").querySelectorAll("[data-kick]").forEach((btn) => {
       btn.addEventListener("click", () => kickPlayer(Number(btn.dataset.kick)));
     });
@@ -1437,52 +1401,42 @@
       );
     });
 
-    // Pending trades
-    const pending = g.trades.filter((t) => t.status === "pending");
-    const tp = $("pendingTradesPanel");
-    if (pending.length === 0) {
-      tp.classList.add("hidden");
-    } else {
-      tp.classList.remove("hidden");
-      $("pendingTradesList").innerHTML = pending
-        .map((t) => {
-          const from = g.players[t.from_player]?.name || "?";
-          const to = g.players[t.to_player]?.name || "?";
-          const offerStr = describeTradeSide(t.offer_cash, t.offer_tiles, t.offer_jail_cards);
-          const reqStr = describeTradeSide(t.request_cash, t.request_tiles, t.request_jail_cards);
-          let actions = "";
-          if (t.to_player === state.playerId) {
-            actions = `<div class="btn-row">
-              <button class="btn-emerald-sm" data-trade-accept="${t.id}">Terima</button>
-              <button class="btn-danger-sm" data-trade-reject="${t.id}">Tolak</button>
-            </div>`;
-          } else if (t.from_player === state.playerId) {
-            actions = `<button class="btn-ghost-sm" data-trade-reject="${t.id}">Batalkan</button>`;
-          }
-          return `
-            <div class="trade-card">
-              <div><strong>${esc(from)}</strong> → <strong>${esc(to)}</strong></div>
-              <div class="muted-xs">Tawar: ${esc(offerStr)}</div>
-              <div class="muted-xs">Minta: ${esc(reqStr)}</div>
-              ${actions}
-            </div>`;
-        })
-        .join("");
+    // Tawaran trade yang masih menunggu jawaban
+    const isHuman = (pid) => !g.players[pid]?.is_bot;
+    // Trade antar bot selesai dalam hitungan detik dan sudah tercatat di riwayat
+    const pending = g.trades
+      .filter((t) => ph.phase !== "finished" && t.status === "pending" && (isHuman(t.from_player) || isHuman(t.to_player)))
+      .sort((a, b) => (b.to_player === state.playerId) - (a.to_player === state.playerId));
+    $("pendingTradesPanel").classList.toggle("hidden", pending.length === 0);
+    $("pendingTradesList").innerHTML = pending
+      .map((t) => {
+        const from = g.players[t.from_player]?.name || "?";
+        const to = g.players[t.to_player]?.name || "?";
+        let actions = "";
+        if (t.to_player === state.playerId) {
+          actions = `<div class="btn-row">
+            <button class="btn-secondary btn-sm" data-trade-reject="${t.id}">Tolak</button>
+            <button class="btn-primary btn-sm" data-trade-accept="${t.id}">Terima</button>
+          </div>`;
+        } else if (t.from_player === state.playerId) {
+          actions = `<div class="btn-row"><button class="btn-secondary btn-sm" data-trade-reject="${t.id}">Batalkan</button></div>`;
+        }
+        return `
+          <div class="trade-card">
+            <div class="trade-card-title">${esc(from)} ke ${esc(to)}</div>
+            <div class="trade-line"><span>Beri</span><span>${esc(describeTradeSide(t.offer_cash, t.offer_tiles, t.offer_jail_cards))}</span></div>
+            <div class="trade-line"><span>Minta</span><span>${esc(describeTradeSide(t.request_cash, t.request_tiles, t.request_jail_cards))}</span></div>
+            ${actions}
+          </div>`;
+      })
+      .join("");
+    $("pendingTradesList").querySelectorAll("[data-trade-accept], [data-trade-reject]").forEach((b) => {
+      const accept = b.dataset.tradeAccept !== undefined;
+      b.addEventListener("click", () =>
+        sendAction({ type: "respond_trade", trade_id: Number(b.dataset.tradeAccept ?? b.dataset.tradeReject), accept })
+      );
+    });
 
-      document.querySelectorAll("[data-trade-accept]").forEach((b) => {
-        b.addEventListener("click", () =>
-          sendAction({ type: "respond_trade", trade_id: Number(b.dataset.tradeAccept), accept: true })
-        );
-      });
-      document.querySelectorAll("[data-trade-reject]").forEach((b) => {
-        b.addEventListener("click", () =>
-          sendAction({ type: "respond_trade", trade_id: Number(b.dataset.tradeReject), accept: false })
-        );
-      });
-    }
-
-    // Activity Pill & Logs/Chat
-    $("activityCount").textContent = g.logs.length;
     const latest = g.logs[g.logs.length - 1];
     $("activityLatestText").textContent = latest ? latest.text : "Permainan dimulai";
     $("gameLogList").innerHTML = [...g.logs]
@@ -1491,7 +1445,6 @@
       .join("");
     renderChat();
 
-    // Bottom-Center Action Dock & Card Choice Modal
     renderActionDock();
     renderCardChoiceModal();
     flushCardCashFloats();
@@ -1505,64 +1458,64 @@
       return;
     }
     const c = g.phase;
-    const card = $("cardChoiceCard");
-    card.className =
-      "modal-card choice-modal-card " +
-      (c.deck === "pemutihan" ? "pemutihan-choice" : "penghitaman-choice");
-
     $("cardChoiceHeader").innerHTML = `
-      <span style="font-size:1.7rem">${esc(c.card_icon || "🎴")}</span>
+      <span class="choice-icon ${c.deck}">${icon(c.card_icon, 20)}</span>
       <div>
-        <div class="micro-label" style="color:${c.deck === "pemutihan" ? "#86efac" : "#fca5a5"}">
-          DECK ${c.deck === "pemutihan" ? "PEMUTIHAN" : "PENGHITAMAN"}
-        </div>
-        <h3 style="font-size:1.08rem;color:#fff">${esc(c.card_title)}</h3>
+        <div class="muted-xs">Kartu ${c.deck === "pemutihan" ? "Pemutihan" : "Penghitaman"}</div>
+        <h2>${esc(c.card_title)}</h2>
       </div>`;
     $("cardChoicePrompt").textContent = c.prompt;
 
     const list = $("cardChoiceList");
     list.innerHTML = c.valid_targets
       .map((tid) => {
+        let lead, name, sub;
         if (c.target_kind === "property") {
           const tile = g.board[tid];
           const st = g.tile_states[tid];
-          const col = tile.group ? GROUP_COLORS[tile.group] : "#38bdf8";
-          const bStr = st.houses === 5 ? "🏨 Hotel" : st.houses > 0 ? `🏠 ×${st.houses}` : "Tanah kosong";
-          return `
-            <button type="button" class="choice-btn" data-card-target="${tid}" style="border-left:4px solid ${col}">
-              <div style="display:flex;align-items:center;gap:9px">
-                <span>${tileArtSvg(tile.art, 22)}</span>
-                <div>
-                  <div style="font-weight:800;font-size:0.88rem">${esc(tile.name)}</div>
-                  <div class="muted-xs">${bStr} • Harga ${formatCompact(tile.price || 0)}</div>
-                </div>
-              </div>
-              <span class="gold-label">Pilih →</span>
-            </button>`;
+          lead = `<span class="choice-swatch" style="background:${tile.group ? GROUP_COLORS[tile.group] : "#9c9488"}"></span>`;
+          name = tile.name;
+          sub = `${st.houses === 5 ? "Hotel" : st.houses > 0 ? `${st.houses} rumah` : "Tanah kosong"}, harga ${formatCompact(tile.price || 0)}`;
         } else {
           const pl = g.players[tid];
-          return `
-            <button type="button" class="choice-btn" data-card-target="${tid}">
-              <div style="display:flex;align-items:center;gap:10px">
-                <span class="chess-avatar" style="background:${pl.color};width:30px;height:30px">${chessSvg(pl.token_id, 16)}</span>
-                <div>
-                  <div style="font-weight:800;font-size:0.88rem">${esc(pl.name)}</div>
-                  <div class="muted-xs">Kas ${formatRp(pl.cash)}${pl.in_jail ? " • ⛓️ Di Penjara" : ""}</div>
-                </div>
-              </div>
-              <span class="gold-label">Pilih →</span>
-            </button>`;
+          lead = avatar(pl, 32);
+          name = pl.name;
+          sub = `Kas ${formatRp(pl.cash)}${pl.in_jail ? ", di Penjara" : ""}`;
         }
+        return `
+          <button type="button" class="choice-btn" data-card-target="${tid}">
+            ${lead}
+            <span class="choice-main"><strong>${esc(name)}</strong><span class="muted-xs">${sub}</span></span>
+            ${icon("chevron-right", 16)}
+          </button>`;
       })
       .join("");
-
     list.querySelectorAll("[data-card-target]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        sendAction({ type: "resolve_card_choice", target_id: Number(btn.dataset.cardTarget) });
-      });
+      btn.addEventListener("click", () =>
+        sendAction({ type: "resolve_card_choice", target_id: Number(btn.dataset.cardTarget) })
+      );
     });
-
     modal.classList.remove("hidden");
+  }
+
+  /** Sisa waktu dihitung di perangkat ini dari durasi yang dikirim server. */
+  function renderTurnClock() {
+    const el = $("turnClock");
+    el.classList.toggle("hidden", !state.turnEndsAt);
+    if (!state.turnEndsAt) return;
+    const left = Math.max(0, Math.ceil((state.turnEndsAt - performance.now()) / 1000));
+    el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    el.classList.toggle("low", left <= 10);
+  }
+
+  function announceNewTrades(notify) {
+    const newest = Math.max(0, ...state.game.trades.map((t) => t.id));
+    if (notify) {
+      state.game.trades
+        .filter((t) => t.id > state.lastTradeId && t.to_player === state.playerId && t.status === "pending")
+        .forEach((t) => toast(`${state.game.players[t.from_player].name} menawarkan trade untukmu`));
+    }
+    state.lastTradeId = newest;
   }
 
   function renderActionDock() {
@@ -1571,11 +1524,14 @@
     const isMyTurn = g.current_turn === state.playerId;
     const left = $("actionDockLeft");
     const right = $("actionDockRight");
-    // Dock digambar ulang setiap ada update (misal chat masuk); jangan hapus tawaran yang sedang diketik
+    // Panel digambar ulang setiap ada update (misal chat masuk); jangan hapus tawaran yang sedang diketik
     const oldBid = $("bidInput");
     const typedBid = oldBid && document.activeElement === oldBid ? oldBid.value : null;
     left.innerHTML = "";
     right.innerHTML = "";
+    const say = (title, detail = "") => {
+      left.innerHTML = `<div class="dock-title">${title}</div>${detail ? `<div class="dock-detail">${detail}</div>` : ""}`;
+    };
 
     const ph = g.phase;
     if (ph.phase === "finished") {
@@ -1583,49 +1539,40 @@
       const isHost = state.playerId === g.host_id;
       const why =
         ph.reason === "round_limit"
-          ? `Batas ${g.round_limit} ronde tercapai. Kekayaan bersih ${formatRp(calcNetWorth(g, w))}.`
-          : "Semua pemain lain telah bangkrut.";
-      left.innerHTML = `<div><strong>🏆 ${esc(w.name)} Memenangkan Monopoli Banda Aceh!</strong><div class="muted-xs">${why}${isHost ? "" : " Nunggu host buat main lagi..."}</div></div>`;
-      addDockBtn(right, "Keluar", "dock-btn-dark", "", leaveRoom);
-      if (isHost) {
-        addDockBtn(right, "🔁 Main Lagi", "dock-btn-gold", "", () => sendAction({ type: "rematch" }));
-      }
+          ? `${g.round_limit} ronde selesai dengan kekayaan bersih ${formatRp(calcNetWorth(g, w))}`
+          : "Semua pemain lain bangkrut";
+      say(`${esc(w.name)} memenangkan permainan`, `${why}${isHost ? "" : ". Nunggu host untuk main lagi"}`);
+      addDockBtn(right, "Keluar", "btn-secondary", "", leaveRoom);
+      if (isHost) addDockBtn(right, "Main lagi", "btn-primary", "", () => sendAction({ type: "rematch" }));
       return;
     }
 
     if (ph.phase === "awaiting_roll") {
-      const lapHint =
-        cur.laps_completed === 0
-          ? " • Putaran 1: keliling dulu sampai gajian ya"
-          : cur.free_upgrades > 0
-            ? ` • 🎁 Ada ${cur.free_upgrades}× Upgrade Gratis`
-            : "";
-      left.innerHTML = `
-        <div>
-          <div style="font-weight:700;font-size:0.95rem">
-            ${isMyTurn ? (cur.in_jail ? "⛓️ Lagi di Penjara nih." : g.pending_extra_roll ? "🎲 Dadu kembar! Lempar lagi!" : "Giliranmu nih! Lempar dadu dulu.") : `Nunggu ${esc(cur.name)} lempar dadu...`}
-          </div>
-          <div class="muted-xs">Di ${esc(g.board[cur.position].name)}${lapHint}</div>
-        </div>`;
+      const title = !isMyTurn
+        ? `Nunggu ${esc(cur.name)} kocok dadu`
+        : cur.in_jail
+          ? "Kamu di Penjara"
+          : g.pending_extra_roll
+            ? "Dadu kembar, kocok lagi"
+            : "Kocok dadunya";
+      const hint = !isMyTurn
+        ? `Sekarang di ${esc(g.board[cur.position].name)}`
+        : cur.in_jail
+          ? "Dadu kembar bebas tanpa bayar"
+          : cur.laps_completed === 0
+            ? "Lewati Mulai dulu untuk bisa beli tanah"
+            : cur.free_upgrades > 0
+              ? `Kamu punya ${cur.free_upgrades} upgrade gratis`
+              : `Kamu di ${esc(g.board[cur.position].name)}`;
+      say(title, hint);
       if (isMyTurn) {
         if (cur.in_jail) {
-          addDockBtn(
-            right,
-            "Tebus 500k",
-            "dock-btn-dark",
-            "",
-            () => sendAction({ type: "pay_jail_bail" }),
-            cur.cash < 500_000
-          );
+          addDockBtn(right, "Tebus 500k", "btn-secondary", "", () => sendAction({ type: "pay_jail_bail" }), cur.cash < 500_000);
           if (cur.jail_free_cards > 0) {
-            addDockBtn(right, "Kartu Bebas", "dock-btn-dark", "", () =>
-              sendAction({ type: "use_jail_card" })
-            );
+            addDockBtn(right, "Pakai kartu", "btn-secondary", "", () => sendAction({ type: "use_jail_card" }));
           }
         }
-        addDockBtn(right, "🎲 Lempar Dadu", "dock-btn-gold", "R", () =>
-          sendAction({ type: "roll_dice" })
-        );
+        addDockBtn(right, `${icon("dice-5", 18)} Kocok dadu`, "btn-primary", "R", () => sendAction({ type: "roll_dice" }));
       }
       return;
     }
@@ -1637,125 +1584,80 @@
       const price = disc > 0 ? Math.max(50_000, Math.floor((basePrice * (100 - disc)) / 100)) : basePrice;
       const baseRent = tile.rents ? tile.rents[0] : tile.kind === "transport" ? 250_000 : 0;
       const after = cur.cash - price;
-      const swatch = tile.group ? GROUP_COLORS[tile.group] : "#38bdf8";
-      const setCount = tile.group
-        ? `${GROUP_TILES[tile.group].filter((tid) => g.tile_states[tid].owner === cur.id).length} dari ${GROUP_TILES[tile.group].length}`
-        : tile.subtitle;
-      const discBadge = disc > 0 ? `<span class="discount-pill" style="background:#15803d">DISKON ${disc}%</span>` : "";
-
+      const ids = tile.group ? GROUP_TILES[tile.group] : null;
+      const owned = ids ? ids.filter((tid) => g.tile_states[tid].owner === cur.id).length : 0;
+      const facts = [
+        ["Harga", `${formatRp(price)}${disc > 0 ? ` (diskon ${disc}%)` : ""}`],
+        ["Sewa dasar", baseRent ? formatRp(baseRent) : "4× dadu"],
+        ids ? ["Set warna", `${owned} dari ${ids.length}`] : ["Jenis", tile.kind === "transport" ? "Transportasi" : "Utilitas"],
+        [isMyTurn ? "Kas setelah beli" : "Sisa kas", after >= 0 ? formatRp(after) : "Tidak cukup"],
+      ];
       left.innerHTML = `
-        <div style="width:6px;height:40px;border-radius:4px;background:${swatch};flex-shrink:0"></div>
-        <div>
-          <div style="font-weight:800;font-size:0.92rem">${discBadge}${esc(tile.name)} <span class="prop-status-pill">${esc(setCount)}</span></div>
-          <div class="muted-xs">Harga: <strong>${formatRp(price)}</strong>${baseRent ? ` • Sewa: ${formatRp(baseRent)}` : ""} • Sisa Kas: <strong>${formatRp(after)}</strong></div>
-        </div>`;
+        <div class="dock-deed">
+          <span class="dock-swatch" style="background:${tile.group ? GROUP_COLORS[tile.group] : "#9c9488"}"></span>
+          <div class="dock-title">${esc(tile.name)}</div>
+        </div>
+        <div class="dock-facts">${facts.map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join("")}</div>`;
       if (isMyTurn) {
-        addDockBtn(right, "🔨 Lelang", "dock-btn-dark", "A", () =>
-          sendAction({ type: "start_auction" })
-        );
-        addDockBtn(
-          right,
-          `🛍️ Beli ${formatCompact(price)}`,
-          "dock-btn-gold",
-          "B",
-          () => {
-            playCoinSound();
-            sendAction({ type: "buy_property" });
-          },
-          cur.cash < price
-        );
+        addDockBtn(right, "Lelang", "btn-secondary", "A", () => sendAction({ type: "start_auction" }));
+        addDockBtn(right, `Beli ${formatCompact(price)}`, "btn-primary", "B", () => {
+          playCoinSound();
+          sendAction({ type: "buy_property" });
+        }, cur.cash < price);
       }
       return;
     }
 
     if (ph.phase === "awaiting_tax_decision") {
-      const targetP = g.players[ph.player_id];
-      const isTarget = ph.player_id === state.playerId;
-      left.innerHTML = `
-        <div>
-          <div style="font-weight:800;font-size:0.9rem">🛡️ ${esc(targetP.name)} Kena ${esc(ph.reason)} (${formatRp(ph.amount)})</div>
-          <div class="muted-xs">Kamu punya Kartu Pemutihan Pajak! Pakai untuk membatalkan pajak ini?</div>
-        </div>`;
-      if (isTarget) {
-        addDockBtn(right, `Bayar ${formatCompact(ph.amount)}`, "dock-btn-dark", "", () =>
-          sendAction({ type: "respond_tax", use_waiver: false })
-        );
-        addDockBtn(right, "🛡️ Pakai Pemutihan Pajak", "dock-btn-gold", "", () =>
-          sendAction({ type: "respond_tax", use_waiver: true })
-        );
+      say(
+        `${esc(g.players[ph.player_id].name)} kena ${esc(ph.reason)}`,
+        `Tagihan ${formatRp(ph.amount)}, bisa dibatalkan dengan Kartu Pemutihan Pajak`
+      );
+      if (ph.player_id === state.playerId) {
+        addDockBtn(right, `Bayar ${formatCompact(ph.amount)}`, "btn-secondary", "", () => sendAction({ type: "respond_tax", use_waiver: false }));
+        addDockBtn(right, "Pakai kartu", "btn-primary", "", () => sendAction({ type: "respond_tax", use_waiver: true }));
       }
       return;
     }
 
     if (ph.phase === "awaiting_card_choice") {
-      const targetP = g.players[ph.player_id];
-      const isTarget = ph.player_id === state.playerId;
-      left.innerHTML = `
-        <div>
-          <div style="font-weight:800;font-size:0.9rem">${esc(ph.card_icon || "🎴")} ${esc(ph.card_title)} — ${esc(targetP.name)}</div>
-          <div class="muted-xs">${esc(ph.prompt)}</div>
-        </div>`;
-      if (isTarget) {
-        addDockBtn(right, "Pilih Target", "dock-btn-gold", "", () => renderCardChoiceModal());
-      }
+      say(`${esc(g.players[ph.player_id].name)} dapat ${esc(ph.card_title)}`, esc(ph.prompt));
       return;
     }
 
     if (ph.phase === "auction") {
       const activeId = ph.bidders[ph.active_bidder_idx];
-      const activeP = g.players[activeId];
-      const leader =
-        ph.highest_bidder !== null && ph.highest_bidder !== undefined
-          ? g.players[ph.highest_bidder].name
-          : "Belum ada";
-      const minBid =
-        ph.highest_bidder !== null && ph.highest_bidder !== undefined
-          ? ph.current_bid + 100_000
-          : ph.starting_bid;
-      const tileNames = ph.tile_ids.map((tid) => g.board[tid]?.name || `#${tid}`).join(", ");
-      const pkgBadge = ph.is_bankruptcy_package
-        ? `<span class="discount-pill">DISKON 70%</span>`
-        : "";
-
+      const hasLeader = ph.highest_bidder !== null && ph.highest_bidder !== undefined;
+      const minBid = hasLeader ? ph.current_bid + 100_000 : ph.starting_bid;
+      const names = ph.tile_ids.map((tid) => g.board[tid]?.name).join(", ");
       left.innerHTML = `
-        <div>
-          <div style="font-weight:800;font-size:0.88rem">${pkgBadge}🔨 ${esc(ph.label)}</div>
-          <div class="muted-xs">Isi: ${esc(tileNames)} • Tertinggi: <strong style="color:#f5d68a">${formatRp(ph.current_bid)}</strong> (${esc(leader)}) • Giliran: <strong>${esc(activeP?.name || "-")}</strong></div>
+        <div class="dock-title">${ph.is_bankruptcy_package ? "Lelang sitaan, diskon 70%" : "Lelang"}</div>
+        <div class="dock-detail">${esc(names)}</div>
+        <div class="dock-facts">
+          <div><span>Tertinggi</span><strong>${hasLeader ? formatRp(ph.current_bid) : "Belum ada"}</strong></div>
+          <div><span>${hasLeader ? "Penawar" : "Mulai dari"}</span><strong>${hasLeader ? esc(g.players[ph.highest_bidder].name) : formatRp(minBid)}</strong></div>
+          <div><span>Giliran menawar</span><strong>${activeId === state.playerId ? "Kamu" : esc(g.players[activeId]?.name || "-")}</strong></div>
         </div>`;
 
       if (activeId === state.playerId) {
-        const me = g.players[state.playerId];
         const minBidK = Math.max(100, Math.round(minBid / 1000));
         const wrap = document.createElement("div");
         wrap.className = "dock-bid-wrap";
-        const inp = document.createElement("input");
-        inp.id = "bidInput";
-        inp.type = "number";
-        inp.className = "dock-auction-input";
-        inp.min = String(minBidK);
-        inp.step = "100";
-        inp.value = String(minBidK);
-        const suf = document.createElement("span");
-        suf.textContent = "k";
-        wrap.appendChild(inp);
-        wrap.appendChild(suf);
+        wrap.innerHTML = `<input id="bidInput" type="number" min="${minBidK}" step="100" value="${minBidK}" aria-label="Tawaran dalam ribuan" /><span>k</span>`;
         right.appendChild(wrap);
-
+        const inp = $("bidInput");
         if (typedBid !== null) {
           inp.value = typedBid;
           inp.focus();
         }
-
+        addDockBtn(right, "Mundur", "btn-secondary", "", () => sendAction({ type: "pass_auction" }));
         addDockBtn(
           right,
           "Tawar",
-          "dock-btn-gold",
+          "btn-primary",
           "",
           () => sendAction({ type: "place_bid", amount: Math.round(Number(inp.value) * 1000) }),
-          me.cash < minBid
-        );
-        addDockBtn(right, "Mundur", "dock-btn-dark", "", () =>
-          sendAction({ type: "pass_auction" })
+          g.players[state.playerId].cash < minBid
         );
       }
       return;
@@ -1763,45 +1665,31 @@
 
     if (ph.phase === "debt_resolution") {
       const debtor = g.players[ph.debtor_id];
-      const isDebtor = ph.debtor_id === state.playerId;
-      left.innerHTML = `
-        <div>
-          <div style="font-weight:800;font-size:0.9rem;color:#fca5a5">⚠️ ${esc(debtor.name)} Wajib Lunasi Utang</div>
-          <div class="muted-xs">${esc(ph.reason)} — Butuh <strong>${formatRp(ph.amount)}</strong> (Kas: ${formatRp(debtor.cash)}). Jual bangunan, gadai, atau trade.</div>
-        </div>`;
-      if (isDebtor) {
-        addDockBtn(
-          right,
-          `Bayar ${formatCompact(ph.amount)}`,
-          "dock-btn-gold",
-          "",
-          () => {
-            playCoinSound();
-            sendAction({ type: "pay_debt" });
-          },
-          debtor.cash < ph.amount
-        );
-        addDockBtn(right, "Bangkrut", "btn-danger-sm", "", () => {
-          if (confirm("Yakin menyatakan bangkrut? Semua asetmu akan disita Bank dan dilelang paket sebaris diskon 70%.")) {
+      say(
+        `${ph.debtor_id === state.playerId ? "Kamu" : esc(debtor.name)} berutang ${formatRp(ph.amount)}`,
+        `${esc(ph.reason)}. Kas ${formatRp(debtor.cash)}. Jual bangunan, gadai, atau trade untuk melunasi`
+      );
+      if (ph.debtor_id === state.playerId) {
+        addDockBtn(right, "Menyerah", "btn-danger", "", () => {
+          if (confirm("Yakin menyatakan bangkrut? Semua asetmu disita Bank dan dilelang dengan diskon 70%.")) {
             sendAction({ type: "declare_bankruptcy" });
           }
         });
+        addDockBtn(right, `Bayar ${formatCompact(ph.amount)}`, "btn-primary", "", () => {
+          playCoinSound();
+          sendAction({ type: "pay_debt" });
+        }, debtor.cash < ph.amount);
       }
       return;
     }
 
     if (ph.phase === "awaiting_end_turn") {
-      const d = g.last_dice;
-      const sum = d ? d[0] + d[1] : "";
-      left.innerHTML = `
-        <div>
-          <div style="font-weight:700;font-size:0.94rem">${d ? `🎲 ${d[0]} + ${d[1]} = ${sum} • ` : ""}${esc(cur.name)} sampai di ${esc(g.board[cur.position].name)}</div>
-          <div class="muted-xs">Mau bangun rumah atau gadai dulu? Klik petaknya, atau langsung lanjut.</div>
-        </div>`;
+      const where = esc(g.board[cur.position].name);
       if (isMyTurn) {
-        addDockBtn(right, "Lanjut Giliran →", "dock-btn-gold", "E", () =>
-          sendAction({ type: "end_turn" })
-        );
+        say(`Kamu sampai di ${where}`, "Klik petakmu untuk membangun atau gadai, atau akhiri giliran");
+        addDockBtn(right, "Akhiri giliran", "btn-primary", "E", () => sendAction({ type: "end_turn" }));
+      } else {
+        say(`${esc(cur.name)} sampai di ${where}`, "Sebentar lagi giliran berikutnya");
       }
     }
   }
@@ -1810,27 +1698,25 @@
     const b = document.createElement("button");
     b.className = cls;
     b.disabled = disabled;
-    b.innerHTML = `<span>${label}</span>${kbd ? `<span class="kbd-badge">${kbd}</span>` : ""}`;
+    b.innerHTML = `<span class="btn-label">${label}</span>${kbd ? `<kbd>${kbd}</kbd>` : ""}`;
     b.addEventListener("click", onClick);
     parent.appendChild(b);
   }
 
   function renderChat() {
     const box = $("chatMessages");
-    if (state.chat.length === 0) {
-      box.innerHTML = `<div class="muted-xs" style="padding:10px">Belum ada obrolan nih, sapa temanmu dulu!</div>`;
-      return;
-    }
-    box.innerHTML = state.chat
-      .map(
-        (m) =>
-          `<div class="chat-item"><strong style="color:${esc(m.color)}">${esc(m.sender)}:</strong> ${esc(m.text)}</div>`
-      )
-      .join("");
+    box.innerHTML = state.chat.length
+      ? state.chat
+          .map(
+            (m) =>
+              `<div class="chat-item"><span class="chat-dot" style="background:${esc(m.color)}"></span><div><strong>${esc(m.sender)}</strong> ${esc(m.text)}</div></div>`
+          )
+          .join("")
+      : `<div class="empty-note">Belum ada obrolan</div>`;
     box.scrollTop = box.scrollHeight;
   }
 
-  // ---------- Left Slide-Over Property Card Drawer (Screenshots #2 & #5) ----------
+  // ---------- Left Slide-Over Property Card Drawer ----------
   function openPropertyDrawer(tileId) {
     state.selectedTileId = tileId;
     renderPropertyDrawer(tileId);
@@ -1854,184 +1740,129 @@
     const me = g && state.playerId !== null ? g.players[state.playerId] : null;
     const isPlaying = Boolean(g && g.phase.phase !== "lobby");
     const isOwner = Boolean(isPlaying && st.owner === state.playerId);
+    const isMyTurn = Boolean(isPlaying && g.current_turn === state.playerId);
 
-    let headerBg = "#14382f";
-    if (tile.kind === "property") headerBg = GROUP_COLORS[tile.group] || "#14382f";
-    else if (tile.kind === "sabang") headerBg = "linear-gradient(90deg, #074652, #0e6f80)";
-    else if (tile.kind === "bonus") headerBg = "linear-gradient(90deg, #b45309, #d97706)";
+    const headerBg =
+      { sabang: "#0e5f70", bonus: "#9a5a10", penghitaman: "#5b1219", jail: "#3a4650", tax: "#3a4650" }[tile.kind] ||
+      (tile.kind === "property" ? GROUP_COLORS[tile.group] : "#1d5a44");
 
-    const statusLabel =
-      tile.kind === "sabang"
-        ? "Tiket Wajib ke Bank"
-        : tile.kind === "bonus"
-          ? "Sudut Bonus"
-          : owner
-            ? st.mortgaged
-              ? "Digadai"
-              : owner.id === state.playerId
-                ? "Milikmu"
-                : `Milik ${owner.name}`
-            : tile.price
-              ? "Tersedia"
-              : "Petak Khusus";
-
-    let statsHtml = "";
-    let buildingHtml = "";
-    let warningHtml = "";
-    let tableHtml = "";
-
+    // Baris sewa yang berlaku sekarang ditandai
+    let rows = [];
+    let costs = [];
+    let current = -1;
     if (tile.kind === "property") {
-      const grpTiles = GROUP_TILES[tile.group] || [];
-      const ownedInGroup = g
-        ? grpTiles.filter((tid) => g.tile_states[tid].owner === (owner ? owner.id : state.playerId)).length
-        : 0;
-      const ownsFull = isOwner && ownedInGroup === grpTiles.length;
-      const hasFreeTicket = Boolean(me && me.free_upgrades > 0);
-
-      statsHtml = `
-        <div class="prop-stat-grid">
-          <div class="prop-stat-box"><div class="micro-label">HARGA</div><div class="prop-stat-val">${formatRp(tile.price)}</div></div>
-          <div class="prop-stat-box"><div class="micro-label">SEWA DASAR</div><div class="prop-stat-val">${formatRp(tile.rents[0])}</div></div>
-          <div class="prop-stat-box"><div class="micro-label">BIAYA RUMAH</div><div class="prop-stat-val">${formatRp(tile.house_cost)}</div></div>
-          <div class="prop-stat-box"><div class="micro-label">NILAI GADAI</div><div class="prop-stat-val">${formatRp(tile.mortgage)}</div></div>
-          <div class="prop-stat-box"><div class="micro-label">SET WARNA</div><div class="prop-stat-val">${ownedInGroup} dari ${grpTiles.length}</div></div>
-          <div class="prop-stat-box"><div class="micro-label">PEMILIK</div><div class="prop-stat-val" style="font-size:0.84rem">${owner ? esc(owner.name) : "Bank"}</div></div>
-        </div>`;
-
-      const slots = [1, 2, 3, 4, 5]
-        .map((n) => {
-          if (st.houses === 5 && n === 5) return `<span class="b-slot filled-hotel" title="Hotel">🏨</span>`;
-          if (st.houses < 5 && n <= st.houses) return `<span class="b-slot filled-house" title="Rumah">🏠</span>`;
-          return `<span class="b-slot"></span>`;
-        })
-        .join("");
-      const bLabel = st.houses === 5 ? "1 Hotel" : st.houses > 0 ? `${st.houses} Rumah` : "Belum ada bangunan";
-      buildingHtml = `<div class="building-slots">${slots}<span class="muted-xs" style="margin-left:4px">${bLabel}</span></div>`;
-
-      tableHtml = `
-        <table class="deed-table">
-          <tr><td>Sewa Monopoli (0 Rumah)</td><td>${formatRp(tile.rents[0] * 2)}</td></tr>
-          <tr><td>1 Rumah / 2 Rumah</td><td>${formatRp(tile.rents[1])} / ${formatRp(tile.rents[2])}</td></tr>
-          <tr><td>3 Rumah / 4 Rumah</td><td>${formatRp(tile.rents[3])} / ${formatRp(tile.rents[4])}</td></tr>
-          <tr><td>1 Hotel</td><td>${formatRp(tile.rents[5])}</td></tr>
-        </table>`;
-
-      if (isOwner) {
-        if (me?.in_jail) {
-          warningHtml = `<div class="drawer-warning">⚠️ Tidak bisa membangun rumah/hotel saat sedang berada di Penjara.</div>`;
-        } else if (!ownsFull) {
-          warningHtml = `<div class="drawer-warning">⚠️ Kamu harus memiliki seluruh kawasan 1 warna yang sama sebelum membangun rumah.</div>`;
-        } else if (hasFreeTicket) {
-          warningHtml = `<div class="sabang-mini-note" style="padding:7px 9px">🎁 Kamu punya <strong>${me.free_upgrades}× Tiket Upgrade GRATIS</strong> dari Petak Bonus!</div>`;
-        }
-      }
+      const grp = GROUP_TILES[tile.group];
+      const fullSet = owner && grp.every((tid) => g.tile_states[tid].owner === owner.id);
+      if (owner && !st.mortgaged) current = st.houses > 0 ? st.houses + 1 : fullSet ? 1 : 0;
+      rows = [
+        ["Sewa", tile.rents[0]],
+        ["Satu set warna", tile.rents[0] * 2],
+        ["1 rumah", tile.rents[1]],
+        ["2 rumah", tile.rents[2]],
+        ["3 rumah", tile.rents[3]],
+        ["4 rumah", tile.rents[4]],
+        ["Hotel", tile.rents[5]],
+      ].map(([k, v]) => [k, formatRp(v)]);
+      costs = [
+        ["Harga", formatRp(tile.price)],
+        ["Harga rumah", formatRp(tile.house_cost)],
+        ["Nilai gadai", formatRp(tile.mortgage)],
+      ];
     } else if (tile.kind === "transport") {
-      tableHtml = `
-        <table class="deed-table">
-          <tr><td>Harga Beli</td><td>${formatRp(tile.price)}</td></tr>
-          <tr><td>1 / 2 Transportasi</td><td>250k / 500k</td></tr>
-          <tr><td>3 / 4 Transportasi</td><td>1.000k / 2.000k</td></tr>
-          <tr><td>Nilai Gadai</td><td>${formatRp(tile.mortgage)}</td></tr>
-        </table>`;
+      const owned = owner ? [5, 15, 25, 35].filter((tid) => g.tile_states[tid].owner === owner.id).length : 0;
+      if (!st.mortgaged) current = owned - 1;
+      rows = [["1 transportasi", "250k"], ["2 transportasi", "500k"], ["3 transportasi", "1.000k"], ["4 transportasi", "2.000k"]];
+      costs = [["Harga", formatRp(tile.price)], ["Nilai gadai", formatRp(tile.mortgage)]];
     } else if (tile.kind === "utility") {
-      tableHtml = `
-        <table class="deed-table">
-          <tr><td>Harga Beli</td><td>${formatRp(tile.price)}</td></tr>
-          <tr><td>1 Utilitas</td><td>4× dadu × 10k</td></tr>
-          <tr><td>2 Utilitas (PDAM + PLN)</td><td>10× dadu × 10k</td></tr>
-          <tr><td>Nilai Gadai</td><td>${formatRp(tile.mortgage)}</td></tr>
-        </table>`;
+      const owned = owner ? [12, 28].filter((tid) => g.tile_states[tid].owner === owner.id).length : 0;
+      if (!st.mortgaged) current = owned - 1;
+      rows = [["1 utilitas", "4× dadu × 10k"], ["2 utilitas", "10× dadu × 10k"]];
+      costs = [["Harga", formatRp(tile.price)], ["Nilai gadai", formatRp(tile.mortgage)]];
     } else if (tile.kind === "sabang") {
-      tableHtml = `
-        <table class="deed-table">
-          <tr><td>Status Wilayah</td><td>Wisata Publik (Tidak Dijual)</td></tr>
-          <tr><td>Tiket Kapal Wajib</td><td>${formatRp(tile.ferry_ticket)} → Bank</td></tr>
-          <tr><td>Kontribusi Pot</td><td>Masuk ke Pot Petak Bonus</td></tr>
-        </table>`;
+      rows = [["Tiket kapal", formatRp(tile.ferry_ticket)], ["Masuk ke", "Pot Bonus"]];
     } else if (tile.kind === "bonus") {
-      tableHtml = `
-        <table class="deed-table">
-          <tr><td>Isi Pot Saat Ini</td><td>${formatRp(g ? g.bonus_pot : 500_000)}</td></tr>
-          <tr><td>Bonus Tambahan</td><td>+1× Upgrade Gratis (jika punya 1 set)</td></tr>
-        </table>`;
+      rows = [["Isi pot sekarang", formatRp(g ? g.bonus_pot : 500_000)], ["Kalau punya satu set", "1 upgrade gratis"]];
+    } else if (tile.kind === "tax") {
+      rows = [["Bayar", formatRp(tile.amount)]];
     }
 
+    const isDeed = Boolean(tile.price);
+    const line = ([k, v], i) => `<div class="deed-row${i === current ? " now" : ""}"><span>${k}</span><span>${v}</span></div>`;
+    const ownerLine = !isDeed || !g
+      ? ""
+      : `<div class="deed-owner">${
+          owner
+            ? `${avatar(owner, 24)}<span>${owner.id === state.playerId ? "Milikmu" : `Milik ${esc(owner.name)}`}${st.mortgaged ? ", digadai" : ""}</span>`
+            : "<span>Belum ada pemilik</span>"
+        }</div>`;
+
     $("propertyDrawerContent").innerHTML = `
-      <div class="prop-drawer-header" style="background:${headerBg}">
-        <span class="micro-label" style="color:rgba(255,255,255,0.92)">${esc(tile.subtitle)}</span>
-        <button class="modal-close-inline" id="btnCloseDrawer" aria-label="Tutup">✕</button>
-      </div>
-      <div class="prop-drawer-body">
-        <div class="prop-drawer-title-row">
-          <div class="prop-art-badge">${tileArtSvg(tile.art, 28)}</div>
-          <div>
-            <div style="font-size:1.1rem;font-weight:800;color:#fff">${esc(tile.name)}</div>
-            <div class="muted-xs">Banda Aceh <span class="prop-status-pill">${esc(statusLabel)}</span></div>
-          </div>
+      <div class="deed">
+        <button class="deed-close" id="btnCloseDrawer" aria-label="Tutup">${icon("x", 16)}</button>
+        <div class="deed-head${["light_blue", "orange", "yellow"].includes(tile.group) ? " light" : ""}" style="background:${headerBg}">
+          <div class="deed-kind">${isDeed ? "Hak milik" : esc(tile.subtitle)}</div>
+          <h2>${esc(tile.name)}</h2>
         </div>
-        <div class="muted-xs" style="line-height:1.45">${esc(tile.description)}</div>
-        ${statsHtml}
-        ${buildingHtml}
-        <div id="drawerActions" class="dark-list"></div>
-        ${warningHtml}
-        ${tableHtml}
-        ${g ? `<div class="muted-xs" style="display:flex;justify-content:space-between;padding-top:4px"><span>Stok Bank</span><span>🏠 ${g.houses_remaining} Rumah • 🏨 ${g.hotels_remaining} Hotel</span></div>` : ""}
-      </div>`;
+        <p class="deed-story">${esc(tile.description)}</p>
+        ${rows.length ? `<div class="deed-rows">${rows.map(line).join("")}</div>` : ""}
+        ${costs.length ? `<div class="deed-rows deed-costs">${costs.map((r) => line(r, -2)).join("")}</div>` : ""}
+        ${ownerLine}
+      </div>
+      <div id="drawerActions" class="deed-actions"></div>`;
 
     $("btnCloseDrawer").addEventListener("click", closePropertyDrawer);
 
-    if (isOwner) {
-      const box = $("drawerActions");
-      if (tile.kind === "property") {
-        const free = me && me.free_upgrades > 0;
-        const label = free
-          ? st.houses === 4
-            ? "🎁 Bangun Hotel GRATIS"
-            : "🎁 Bangun Rumah GRATIS"
-          : st.houses === 4
-            ? `🏨 Bangun Hotel (${formatCompact(tile.house_cost)})`
-            : `🔨 Bangun Rumah (${formatCompact(tile.house_cost)})`;
-        const bBtn = document.createElement("button");
-        bBtn.className = "btn-gold-hero";
-        bBtn.style.padding = "10px 12px";
-        bBtn.textContent = label;
-        bBtn.disabled = st.houses >= 5 || st.mortgaged || Boolean(me?.in_jail);
-        bBtn.addEventListener("click", () => sendAction({ type: "build_house", tile_id: tileId }));
-        box.appendChild(bBtn);
+    const box = $("drawerActions");
+    const addAction = (label, cls, onClick, disabled = false) => {
+      const b = document.createElement("button");
+      b.className = cls;
+      b.textContent = label;
+      b.disabled = disabled;
+      b.addEventListener("click", onClick);
+      box.appendChild(b);
+    };
 
+    if (isOwner) {
+      const inDebt = g.phase.phase === "debt_resolution" && g.phase.debtor_id === state.playerId;
+      const canManage = isMyTurn || inDebt;
+      let note = "";
+      if (tile.kind === "property") {
+        const grp = GROUP_TILES[tile.group].map((tid) => g.tile_states[tid]);
+        const free = me.free_upgrades > 0;
+        const noun = st.houses === 4 ? "hotel" : "rumah";
+        if (st.houses < 5) {
+          // Urutan alasan sama dengan pemeriksaan di server
+          if (me.in_jail) note = "Tidak bisa membangun selama di Penjara";
+          else if (!grp.every((s) => s.owner === state.playerId)) note = "Lengkapi satu set warna untuk membangun";
+          else if (grp.some((s) => s.mortgaged)) note = "Tebus gadai di set warna ini untuk membangun";
+          else if (grp.some((s) => s.houses < st.houses)) note = "Bangun merata, mulai dari petak lain di set ini";
+          else if (!isMyTurn) note = "Membangun hanya bisa di giliranmu";
+          else if (!free && me.cash < tile.house_cost) note = "Kas belum cukup untuk membangun";
+          addAction(
+            free ? `Bangun ${noun} gratis` : `Bangun ${noun}, ${formatCompact(tile.house_cost)}`,
+            "btn-primary",
+            () => sendAction({ type: "build_house", tile_id: tileId }),
+            Boolean(note)
+          );
+        }
         if (st.houses > 0) {
-          const sBtn = document.createElement("button");
-          sBtn.className = "btn-ghost-sm";
-          sBtn.textContent = `Jual 1 Bangunan (+${formatCompact(tile.house_cost / 2)})`;
-          sBtn.addEventListener("click", () => sendAction({ type: "sell_house", tile_id: tileId }));
-          box.appendChild(sBtn);
+          addAction(`Jual satu bangunan, +${formatCompact(tile.house_cost / 2)}`, "btn-secondary", () => sendAction({ type: "sell_house", tile_id: tileId }), !canManage);
         }
       }
       if (!st.mortgaged) {
-        const mBtn = document.createElement("button");
-        mBtn.className = "btn-dark-hero btn-sm-h";
-        mBtn.textContent = `🏛️ Gadai (+${formatCompact(tile.mortgage)})`;
-        mBtn.addEventListener("click", () => sendAction({ type: "mortgage", tile_id: tileId }));
-        box.appendChild(mBtn);
+        addAction(`Gadai, +${formatCompact(tile.mortgage)}`, "btn-secondary", () => sendAction({ type: "mortgage", tile_id: tileId }), !canManage);
       } else {
         const rawUn = tile.mortgage + Math.floor(tile.mortgage / 10);
-        const uCost = Math.floor((rawUn + 5000) / 10000) * 10000;
-        const uBtn = document.createElement("button");
-        uBtn.className = "btn-emerald-sm";
-        uBtn.textContent = `Tebus Gadai (${formatCompact(uCost)})`;
-        uBtn.addEventListener("click", () => sendAction({ type: "unmortgage", tile_id: tileId }));
-        box.appendChild(uBtn);
+        const cost = Math.floor((rawUn + 5000) / 10000) * 10000;
+        addAction(`Tebus gadai, ${formatCompact(cost)}`, "btn-primary", () => sendAction({ type: "unmortgage", tile_id: tileId }), !canManage || me.cash < cost);
       }
-    } else if (isPlaying && owner && owner.id !== state.playerId && !owner.bankrupt) {
-      const tBtn = document.createElement("button");
-      tBtn.className = "btn-gold-sm";
-      tBtn.textContent = `⇄ Tawar Trade ke ${owner.name}`;
-      tBtn.addEventListener("click", () => openTradeModal(owner.id, tileId));
-      $("drawerActions").appendChild(tBtn);
+      if (note) box.insertAdjacentHTML("beforeend", `<p class="deed-note">${note}</p>`);
+    } else if (isPlaying && owner && !owner.bankrupt) {
+      addAction(`Ajak ${owner.name} trade`, "btn-primary", () => openTradeModal(owner.id, tileId));
     }
   }
 
-  // ---------- Trade Modal (Screenshot #3 Style) ----------
+  // ---------- Trade Modal ----------
   function openTradeModal(preselectTargetId = null, preselectRequestTile = null) {
     const g = state.game;
     if (!g) return;
@@ -2054,8 +1885,8 @@
       $("tradeTargetPills").innerHTML = targets
         .map(
           (p) => `
-          <button type="button" class="target-pill${p.id === state.tradeTargetId ? " active" : ""}" data-trade-target="${p.id}">
-            <span class="chess-avatar" style="background:${p.color};width:22px;height:22px">${chessSvg(p.token_id, 13)}</span>
+          <button type="button" class="seg target-pill${p.id === state.tradeTargetId ? " active" : ""}" data-trade-target="${p.id}">
+            ${avatar(p, 24)}
             <span>${esc(p.name)}</span>
           </button>`
         )
@@ -2070,7 +1901,7 @@
       });
 
       const targetObj = g.players[state.tradeTargetId];
-      $("tradeTargetColLabel").textContent = `${(targetObj?.name || "LAWAN").toUpperCase()} BERI`;
+      $("tradeTargetColLabel").textContent = `${targetObj?.name || "Lawan"} beri`;
     };
 
     const renderPickers = (autoTileId) => {
@@ -2086,23 +1917,18 @@
   function renderTileCheckboxList(elId, ownerId, autoCheckId) {
     const g = state.game;
     const owned = g.board.filter((t) => g.tile_states[t.id].owner === ownerId);
-    const box = $(elId);
-    if (owned.length === 0) {
-      box.innerHTML = `<div class="muted-xs" style="padding:4px 0">Belum memiliki properti.</div>`;
-      return;
-    }
-    box.innerHTML = owned
-      .map((t) => {
-        const st = g.tile_states[t.id];
-        const col = t.group ? GROUP_COLORS[t.group] : "#64748b";
-        const checked = autoCheckId === t.id ? "checked" : "";
-        return `
-          <label class="trade-tile-opt" style="border-left:3px solid ${col}">
-            <input type="checkbox" value="${t.id}" ${checked} />
-            <span>${esc(t.name)}${st.mortgaged ? " (Gadai)" : ""}</span>
-          </label>`;
-      })
-      .join("");
+    $(elId).innerHTML = owned.length
+      ? owned
+          .map(
+            (t) => `
+          <label class="trade-tile-opt">
+            <input type="checkbox" value="${t.id}" ${autoCheckId === t.id ? "checked" : ""} />
+            <span class="choice-swatch" style="background:${t.group ? GROUP_COLORS[t.group] : "#9c9488"}"></span>
+            <span>${esc(t.name)}${g.tile_states[t.id].mortgaged ? ", digadai" : ""}</span>
+          </label>`
+          )
+          .join("")
+      : `<div class="empty-note">Belum punya properti</div>`;
   }
 
   function submitTrade() {
@@ -2137,77 +1963,73 @@
     if (popup.player_id !== state.playerId) {
       popupTimer = setTimeout(() => closeModal("eventModal"), AUTO_CLOSE_POPUP_MS);
     }
-    const card = $("eventModalCard");
-    card.className = "event-flip-card";
-    const player = state.game?.players[popup.player_id];
-    const pname = player ? player.name : "Pemain";
+    const pname = esc(state.game?.players[popup.player_id]?.name || "Pemain");
+    let look, kind, title, art, text, note;
 
     if (popup.event === "sabang_ferry") {
       playSabangHorn();
-      card.classList.add("sabang-event");
-      $("eventModalBody").innerHTML = `
-        <div class="event-big-icon">⛵</div>
-        <div class="micro-label" style="text-align:center;color:#7dd3fc">Sudut Kanan Atas • Pulau Weh</div>
-        <h3 style="text-align:center;font-family:'Fredoka',sans-serif;color:#f5d68a;margin:8px 0;font-size:1.3rem">Berlayar ke Sabang!</h3>
-        <p style="text-align:center;line-height:1.6;font-size:0.9rem">
-          <strong>${esc(pname)}</strong> bayar tiket kapal <strong>${formatRp(popup.amount)}</strong> ke Bank. Uangnya langsung masuk ke Pot Bonus!
-        </p>`;
-      $("eventModal").classList.remove("hidden");
+      look = "sabang-event";
+      kind = "Pulau Weh";
+      title = "Berlayar ke Sabang";
+      art = tileArtSvg("sabang");
+      text = `${pname} bayar tiket kapal. Uangnya masuk ke Pot Bonus.`;
+      note = `-${formatRp(popup.amount)}`;
     } else if (popup.event === "bonus_corner") {
       playBonusChime();
-      card.classList.add("bonus-event");
-      $("eventModalBody").innerHTML = `
-        <div class="event-big-icon">🎁</div>
-        <div class="micro-label" style="text-align:center;color:#f5d68a">Sudut Kiri Atas • Petak Bonus</div>
-        <h3 style="text-align:center;font-family:'Fredoka',sans-serif;color:#fff;margin:8px 0;font-size:1.3rem">Rezeki Banda Aceh!</h3>
-        <p style="text-align:center;line-height:1.6;font-size:0.9rem">
-          <strong>${esc(pname)}</strong> dapat Pot Bonus <strong style="color:#f5d68a">${formatRp(popup.amount)}</strong>!
-          ${popup.got_free_upgrade ? "<br/>✨ Plus <strong>1× Upgrade Gratis</strong> buat set warnamu!" : "<br/>Kumpulin 1 set warna biar lain kali dapat bonus Upgrade Gratis!"}
-        </p>`;
-      $("eventModal").classList.remove("hidden");
+      look = "bonus-event";
+      kind = "Petak Bonus";
+      title = "Rezeki Banda Aceh";
+      art = icon("gift", 40);
+      text = popup.got_free_upgrade
+        ? `${pname} mengambil seluruh pot, plus satu upgrade gratis untuk set warnanya.`
+        : `${pname} mengambil seluruh pot. Lengkapi satu set warna untuk dapat upgrade gratis juga.`;
+      note = `+${formatRp(popup.amount)}`;
     } else if (popup.event === "card") {
       playCardFlip();
-      const isPemutihan = popup.deck === "pemutihan";
-      if (!isPemutihan) {
-        setTimeout(() => playLossSound(), 220);
-      }
-      card.classList.add(isPemutihan ? "pemutihan-event" : "penghitaman-event");
-      const deckEl = $(isPemutihan ? "deckPemutihanEl" : "deckPenghitamanEl");
-      if (deckEl) {
-        deckEl.classList.remove("deck-pulse");
-        void deckEl.offsetWidth;
-        deckEl.classList.add("deck-pulse");
-      }
-      const badgeColor = isPemutihan ? "#86efac" : "#fca5a5";
-      $("eventModalBody").innerHTML = `
-        <div class="event-big-icon">${esc(popup.icon || (isPemutihan ? "✦" : "⚡"))}</div>
-        <div class="micro-label" style="text-align:center;color:${badgeColor}">Deck ${isPemutihan ? "Pemutihan (Positif)" : "Penghitaman (Negatif)"} • ${esc(pname)}</div>
-        <h3 style="text-align:center;font-family:'Fredoka',sans-serif;margin:8px 0;color:${isPemutihan ? "#f5d68a" : "#fecaca"};font-size:1.28rem">${esc(popup.title)}</h3>
-        <p style="text-align:center;line-height:1.6;font-size:0.9rem;color:#e5eeec">${esc(popup.text)}</p>
-        ${popup.result_note ? `<div class="event-result-pill">${esc(popup.result_note)}</div>` : ""}`;
-      $("eventModal").classList.remove("hidden");
+      const good = popup.deck === "pemutihan";
+      if (!good) setTimeout(() => playLossSound(), 220);
+      look = good ? "pemutihan-event" : "penghitaman-event";
+      kind = `${good ? "Pemutihan" : "Penghitaman"} untuk ${pname}`;
+      title = esc(popup.title);
+      art = icon(popup.icon, 40);
+      text = esc(popup.text);
+      note = popup.result_note ? esc(popup.result_note) : "";
+      const deckEl = $(good ? "deckPemutihanEl" : "deckPenghitamanEl");
+      deckEl.classList.remove("deck-pulse");
+      void deckEl.offsetWidth;
+      deckEl.classList.add("deck-pulse");
+    } else {
+      return;
     }
+
+    $("eventModalCard").className = `event-flip-card ${look}`;
+    $("eventModalBody").innerHTML = `
+      <div class="event-kind">${kind}</div>
+      <div class="event-art">${art}</div>
+      <h2>${title}</h2>
+      <p>${text}</p>
+      ${note ? `<div class="event-note">${note}</div>` : ""}`;
+    $("eventModal").classList.remove("hidden");
   }
 
   function openLeaderboardModal() {
-    const body = $("leaderboardBody");
-    if (!state.game) {
-      body.innerHTML = `<div class="muted-xs">Buat atau gabung room terlebih dahulu untuk melihat peringkat kekayaan pemain.</div>`;
+    const g = state.game;
+    if (!g) {
+      $("leaderboardBody").innerHTML = `<div class="empty-note">Peringkat muncul setelah kamu masuk room</div>`;
     } else {
-      const g = state.game;
-      const sorted = [...g.players].sort((a, b) => calcNetWorth(g, b) - calcNetWorth(g, a));
-      body.innerHTML = sorted
+      const worth = (p) => calcNetWorth(g, p);
+      const sorted = [...g.players].sort((a, b) => worth(b) - worth(a));
+      const top = Math.max(1, worth(sorted[0]));
+      $("leaderboardBody").innerHTML = sorted
         .map(
           (p, i) => `
-          <div class="hud-player-card" style="padding:9px 11px">
-            <div class="hud-p-top">
-              <strong class="gold-inline">#${i + 1}</strong>
-              <div class="chess-avatar" style="background:${p.color};width:32px;height:32px">${chessSvg(p.token_id, 17)}</div>
-              <div style="flex:1">
-                <div class="hud-p-name">${esc(p.name)}</div>
-                <div class="muted-xs">Kas: ${formatRp(p.cash)}</div>
-              </div>
-              <div class="gold-label">${formatRp(calcNetWorth(g, p))}</div>
+          <div class="rank-row${i === 0 ? " first" : ""}">
+            <span class="rank-no">${i + 1}</span>
+            ${avatar(p, 36)}
+            <div class="rank-main">
+              <div class="rank-line"><span class="seat-name">${esc(p.name)}</span><strong>${formatRp(worth(p))}</strong></div>
+              <div class="rank-bar"><span style="width:${Math.round((worth(p) / top) * 100)}%"></span></div>
+              <div class="muted-xs">${p.bankrupt ? "Bangkrut" : `Kas ${formatRp(p.cash)}, aset ${formatRp(worth(p) - p.cash)}`}</div>
             </div>
           </div>`
         )
@@ -2280,10 +2102,10 @@
   // ---------- Keyboard Shortcuts (R / B / A / E / Escape) ----------
   function setupKeyboardShortcuts() {
     window.addEventListener("keydown", (e) => {
-      if (e.target.closest("input, textarea, select")) return;
+      if (e.target.closest("input:not([type=radio]), textarea, select")) return;
       if (e.key === "Escape") {
         closePropertyDrawer();
-        ["tradeModal", "eventModal", "rulesModal", "leaderboardModal"].forEach(closeModal);
+        ["startModal", "tradeModal", "eventModal", "rulesModal", "leaderboardModal"].forEach(closeModal);
         return;
       }
       if (!state.game || state.game.phase.phase === "lobby") return;
@@ -2315,13 +2137,15 @@
 
   // ---------- Init ----------
   function init() {
+    document.querySelectorAll("[data-icon]").forEach((el) => {
+      el.outerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 18);
+    });
     preloadOnlineSfx();
     $("landingAvatar").innerHTML = chessSvg("king", 22);
     setupCodeBoxes();
     setupInteractiveCamera();
     setupKeyboardShortcuts();
     resetCamera(false);
-    $("btnToggle3D").classList.toggle("active", state.camera3D);
 
     fetch("/api/board")
       .then((r) => r.json())
@@ -2336,7 +2160,7 @@
       .then((info) => {
         state.serverInfo = info;
         $("lanHintBox").innerHTML =
-          `🌐 Alamat buat teman: <strong style="color:#f5d68a">${esc(shareBaseUrl())}</strong>`;
+          `Alamat untuk teman <strong>${esc(shareBaseUrl())}</strong>`;
         if (state.game) renderAll();
       })
       .catch(() => {});
@@ -2354,19 +2178,11 @@
     } catch (_) {}
     if (saved?.token && saved.token === tabToken) reconnectSaved();
 
-    document.querySelectorAll("[data-rounds]").forEach((pill) => {
-      pill.addEventListener("click", () =>
-        sendAction({ type: "set_round_limit", rounds: Number(pill.dataset.rounds) || null })
-      );
-    });
-
     document.querySelectorAll("[data-cap]").forEach((pill) => {
       pill.addEventListener("click", () => {
         state.capacity = Number(pill.dataset.cap);
         document.querySelectorAll("[data-cap]").forEach((p) => p.classList.remove("active"));
         pill.classList.add("active");
-        $("capacityLabel").textContent = `${state.capacity} Pemain`;
-        $("btnCreateLabel").textContent = `Buat Room (${state.capacity} Pemain)`;
       });
     });
 
@@ -2379,7 +2195,7 @@
       const name = $("inputPlayerName").value.trim() || "Pemain";
       const code = getRoomCodeFromBoxes();
       if (code.length < 4) {
-        toast("Masukkan kode room 5 huruf terlebih dahulu.", true);
+        toast("Isi dulu 5 huruf kode room", true);
         document.querySelector(".code-box")?.focus();
         return;
       }
@@ -2389,14 +2205,25 @@
     $("btnReconnect").addEventListener("click", reconnectSaved);
 
     $("btnAddBot").addEventListener("click", () => sendAction({ type: "add_bot", name: null }));
-    $("btnStartGame").addEventListener("click", () => sendAction({ type: "start_game" }));
+    $("btnStartGame").addEventListener("click", () => $("startModal").classList.remove("hidden"));
+    $("startForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const form = new FormData(e.target);
+      sendAction({
+        type: "start_game",
+        rounds: form.get("mode") === "rounds" ? Number(form.get("rounds")) : null,
+        turn_seconds: Number(form.get("seconds")) || null,
+      });
+      closeModal("startModal");
+    });
+    setInterval(renderTurnClock, 250);
     $("btnCopyInviteLobby").addEventListener("click", copyInvite);
     $("hudRoomPill").addEventListener("click", copyInvite);
 
     const confirmLeave = () => {
       const running = state.game && !["lobby", "finished"].includes(state.game.phase.phase);
       const question = running
-        ? "Keluar permanen? Kursimu diteruskan Bot dan kamu tidak bisa masuk lagi.\n\nKalau cuma mau pergi sebentar, pakai tombol 🤖 Otomatis."
+        ? "Keluar permanen? Kursimu diteruskan Bot dan kamu tidak bisa masuk lagi.\n\nKalau cuma mau pergi sebentar, pakai tombol Giliran otomatis."
         : "Keluar dari room saat ini?";
       if (confirm(question)) leaveRoom();
     };
@@ -2405,14 +2232,12 @@
 
     $("btnResetCam").addEventListener("click", () => {
       resetCamera(Boolean(state.game && state.game.phase.phase !== "lobby"));
-      toast("Sudut kamera 3D direset.");
-    });
+          });
 
     $("btnToggle3D").addEventListener("click", () => {
       state.camera3D = !state.camera3D;
-      $("btnToggle3D").classList.toggle("active", state.camera3D);
+      localStorage.setItem("monopoli_camera", state.camera3D ? "3d" : "2d");
       resetCamera(Boolean(state.game && state.game.phase.phase !== "lobby"));
-      toast(state.camera3D ? "Kamera: 3D Meja (bisa digeser)" : "Kamera: 2D Datar");
     });
 
     $("btnSoundToggle").addEventListener("click", () => {
@@ -2426,7 +2251,7 @@
       const me = state.game?.players[state.playerId];
       if (!me) return;
       sendAction({ type: "set_autopilot", player_id: me.id, enabled: !me.autopilot });
-      toast(me.autopilot ? "Kamu main sendiri lagi." : "🤖 Giliranmu dijalankan otomatis dulu ya.");
+      if (me.autopilot) toast("Kamu main sendiri lagi");
     });
 
     $("btnRules").addEventListener("click", () => $("rulesModal").classList.remove("hidden"));
@@ -2445,19 +2270,11 @@
       });
     });
 
-    // Right players collapse toggle
-    $("btnTogglePlayersPanel").addEventListener("click", () => {
-      state.playersCollapsed = !state.playersCollapsed;
-      $("hudPlayersBody").classList.toggle("hidden", state.playersCollapsed);
-      $("app").classList.toggle("players-collapsed", state.playersCollapsed);
-      $("btnTogglePlayersPanel").textContent = state.playersCollapsed ? "‹" : "›";
-    });
-
     // Bottom-left activity drawer toggle
     $("activityToggleBtn").addEventListener("click", () => {
       state.activityOpen = !state.activityOpen;
       $("activityExpanded").classList.toggle("hidden", !state.activityOpen);
-      $("activityChevron").textContent = state.activityOpen ? "⌄" : "⌃";
+      $("activityChevron").innerHTML = icon(state.activityOpen ? "chevron-down" : "chevron-up", 16);
       if (state.activityOpen && state.activeActTab === "chat") {
         $("chatDot").classList.add("hidden");
       }

@@ -7,8 +7,9 @@
    cargo clippy --all-targets -- -D warnings
    cargo test
    node --check web/app.js
+   node --check web/icons.js
    ```
-3. Buka Pull Request ke `main` dan tunggu CI hijau.
+3. Buka Pull Request ke `main` dan tunggu CI hijau. Yang masuk ke `main` otomatis terpasang di server, lihat [docs/DEPLOY.md](docs/DEPLOY.md#perbarui-otomatis-dari-github).
 
 `cargo fmt` belum dijadikan syarat CI karena kode lama belum diformat. Jangan format ulang file yang tidak kamu ubah supaya diff tetap mudah dibaca.
 
@@ -23,7 +24,14 @@
 | `src/main.rs` | HTTP + WebSocket |
 | `web/` | Antarmuka (di-embed ke binary, jadi build ulang setelah mengubahnya) |
 
+## Gaya tampilan
+- Warna kuat hanya untuk papan, kartu, dan warna pemain. Panel memakai token netral di awal `web/styles.css`; emas dipakai untuk tombol utama dan penanda giliran.
+- Jarak memakai kelipatan 4px. Ukuran di dalam papan memakai `cqw` (persen lebar papan) supaya ikut membesar dan mengecil.
+- Jangan memasang `overflow`, `filter`, atau `opacity` pada `.board-slab`, `.board-grid`, `.tile`, atau `.board-center`. Ketiganya meratakan elemen 3D di dalamnya.
+- Ikon berasal dari [Lucide](https://lucide.dev) (lisensi ISC) dan disimpan di `web/icons.js`, jadi jangan pakai emoji. Kolom `icon` di `src/cards.rs` berisi nama ikon dari file itu.
+
 ## Yang perlu dijaga
 - Semua aturan divalidasi di server. Klien hanya menampilkan state.
 - ID pemain adalah indeks dan **bergeser** saat ada yang keluar dari lobby. Di luar `GameState`, kenali pemain lewat token.
+- Waktu giliran ada di `src/room.rs`, bukan di `GameState`, supaya simulasi tetap cepat dan bisa diulang. Fase baru yang menunggu pemain harus ditambahkan ke `GameState::waiting_on`.
 - `step_bot` harus selalu menghasilkan langkah yang sah. Kalau ia mengembalikan `false` saat giliran bot, permainan macet. Test simulasi di `src/bot.rs` menjaga hal ini, jadi tambahkan fase atau aturan baru ke sana.

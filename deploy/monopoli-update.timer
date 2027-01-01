@@ -1,0 +1,9 @@
+[Unit]
+Description=Cek versi terbaru Monopoli Banda Aceh setiap 5 menit
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

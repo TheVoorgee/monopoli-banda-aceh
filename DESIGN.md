@@ -11,7 +11,7 @@
 2. **Skala & Reliabilitas**: State room disimpan di memori server (tanpa database eksternal) dengan dukungan *reconnect* otomatis lewat token sesi di `localStorage`.
 3. **Mata Uang**: Rupiah penuh (modal awal Rp 15.000.000, bonus lewat Mulai Rp 2.000.000, tiket kapal Sabang Rp 1.000.000).
 4. **Bot AI Opsional**: Host dapat menambahkan Bot AI di lobby untuk melengkapi pemain atau menguji permainan sendiri.
-5. **Single Binary**: Aset web (`index.html`, `styles.css`, `app.js`) di-embed langsung ke dalam binary Rust (`include_str!`), sehingga cukup jalankan `cargo run` atau executable hasil build untuk langsung mabar di LAN.
+5. **Single Binary**: Aset web (`index.html`, `styles.css`, `app.js`, `icons.js`) di-embed langsung ke dalam binary Rust (`include_str!`), sehingga cukup jalankan `cargo run` atau executable hasil build untuk langsung mabar di LAN.
 
 ## Decision Log
 | Keputusan | Alternatif | Alasan |

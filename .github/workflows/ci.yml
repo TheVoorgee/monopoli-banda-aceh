@@ -26,7 +26,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets --locked -- -D warnings
       - name: Cek sintaks JavaScript
-        run: node --check web/app.js
+        run: |
+          node --check web/app.js
+          node --check web/icons.js
+      - name: Cek skrip update
+        run: shellcheck deploy/monopoli-update
 
   test:
     name: Test (${{ matrix.os }})
@@ -47,8 +51,43 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t monopoli-banda-aceh .
+      - run: >
+          docker build -t monopoli-banda-aceh
+          --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          --label org.opencontainers.image.revision=${{ github.sha }} .
       - name: Server menyala dan menjawab
         run: |
           docker run -d --name monopoli -p 3000:3000 monopoli-banda-aceh
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 http://localhost:3000/healthz
+      - if: github.ref == 'refs/heads/main'
+        run: docker save monopoli-banda-aceh | gzip > image.tar.gz
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+  # Server memasang tag `latest` secara otomatis, jadi hanya image yang lolos semua job di atas yang diterbitkan.
+  publish:
+    name: Terbitkan image
+    if: github.ref == 'refs/heads/main'
+    needs: [lint, test, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - name: Kirim ke GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker load < image.tar.gz
+          for tag in "sha-${GITHUB_SHA::7}" latest; do
+            docker tag monopoli-banda-aceh "$image:$tag"
+            docker push "$image:$tag"
+          done

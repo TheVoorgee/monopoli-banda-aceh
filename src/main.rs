@@ -23,6 +23,7 @@ use crate::room::{ClientMsg, Room, RoomManager, ServerMsg};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLES_CSS: &str = include_str!("../web/styles.css");
+const ICONS_JS: &str = include_str!("../web/icons.js");
 const APP_JS: &str = include_str!("../web/app.js");
 
 /// Pesan klien paling besar (penawaran trade) jauh di bawah ini.
@@ -45,6 +46,8 @@ struct ServerInfo {
     port: u16,
     lan_url: Option<String>,
     local_url: String,
+    /// Dibaca `deploy/monopoli-update` supaya update tidak memutus permainan
+    active_rooms: usize,
 }
 
 #[tokio::main]
@@ -93,7 +96,8 @@ fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(serve_index))
         .route("/styles.css", get(serve_css))
-        .route("/app.js", get(serve_js))
+        .route("/icons.js", get(|| async { javascript(ICONS_JS) }))
+        .route("/app.js", get(|| async { javascript(APP_JS) }))
         .route("/api/info", get(serve_info))
         .route("/api/board", get(serve_board))
         .route("/healthz", get(|| async { "ok" }))
@@ -126,13 +130,13 @@ async fn serve_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLES_CSS)
 }
 
-async fn serve_js() -> impl IntoResponse {
+fn javascript(source: &'static str) -> impl IntoResponse {
     (
         [(
             header::CONTENT_TYPE,
             "application/javascript; charset=utf-8",
         )],
-        APP_JS,
+        source,
     )
 }
 
@@ -146,6 +150,7 @@ async fn serve_info(State(st): State<AppState>) -> Json<ServerInfo> {
         port: st.port,
         lan_url,
         local_url: format!("http://localhost:{}", st.port),
+        active_rooms: st.manager.active_rooms().await,
     })
 }
 
@@ -252,6 +257,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         active_room = None;
                         continue;
                     };
+                    let is_chat = matches!(action, ClientMsg::Chat { .. });
                     let res = match action {
                         ClientMsg::AddBot { name } => {
                             if pid != r.game.host_id {
@@ -272,11 +278,13 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             }
                         }
                         ClientMsg::KickPlayer { player_id } => r.kick(pid, player_id),
-                        ClientMsg::SetRoundLimit { rounds } => r.game.set_round_limit(pid, rounds),
                         ClientMsg::SetAutopilot { player_id, enabled } => {
                             r.set_autopilot(pid, player_id, enabled)
                         }
-                        ClientMsg::StartGame => r.game.start_game(pid),
+                        ClientMsg::StartGame {
+                            rounds,
+                            turn_seconds,
+                        } => r.start(pid, rounds, turn_seconds),
                         ClientMsg::Rematch => r.rematch(pid),
                         ClientMsg::RollDice => r.game.roll_dice(pid).map(|_| ()),
                         ClientMsg::PayJailBail => r.game.pay_jail_bail(pid),
@@ -333,6 +341,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         | ClientMsg::LeaveRoom => unreachable!(),
                     };
                     if res.is_ok() {
+                        if !is_chat {
+                            r.note_action(pid);
+                        }
                         r.broadcast_state();
                     }
                     res
