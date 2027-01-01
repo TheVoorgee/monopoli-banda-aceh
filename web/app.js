@@ -365,7 +365,7 @@
   const clamp = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
 
   function setZoom(zoom) {
-    state.cam.zoom = clamp(zoom, 0.65, 2.6);
+    state.cam.zoom = clamp(zoom, 0.7, 1.9);
     applyCameraTransform();
   }
 
@@ -408,7 +408,8 @@
         return;
       }
       dragging = true;
-      panMode = e.button === 2 || e.shiftKey || !state.camera3D;
+      const isPlaying = Boolean(state.game && state.game.phase.phase !== "lobby");
+      panMode = e.button === 2 || e.shiftKey || (isPlaying ? !state.camera3D : isPhone());
       startX = e.clientX;
       startY = e.clientY;
       movedDist = 0;
@@ -440,6 +441,17 @@
       applyCameraTransform();
     });
 
+    let lastTap = { time: 0, x: 0, y: 0 };
+    const isCameraUi = (target) =>
+      target.closest(
+        ".hud-top-bar, .hud-right-players, .property-drawer, .activity-dock, .action-dock, .modal, button, input"
+      );
+
+    stage.addEventListener("dblclick", (e) => {
+      if (isCameraUi(e.target)) return;
+      resetCamera(Boolean(state.game && state.game.phase.phase !== "lobby"));
+    });
+
     const endPointer = (e) => {
       touches.delete(e.pointerId);
       const wasPinching = Boolean(pinch);
@@ -447,6 +459,19 @@
       if (!dragging && !wasPinching) return;
       dragging = false;
       stage.classList.remove("dragging");
+      if (e.pointerType === "touch" && !wasPinching && movedDist <= 6 && !isCameraUi(e.target)) {
+        const now = performance.now();
+        if (now - lastTap.time < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 28) {
+          suppressNextTileClick = true;
+          lastTap = { time: 0, x: 0, y: 0 };
+          resetCamera(Boolean(state.game && state.game.phase.phase !== "lobby"));
+          setTimeout(() => {
+            suppressNextTileClick = false;
+          }, 80);
+          return;
+        }
+        lastTap = { time: now, x: e.clientX, y: e.clientY };
+      }
       if (movedDist > 6 || wasPinching) {
         setTimeout(() => {
           suppressNextTileClick = false;
@@ -1017,10 +1042,26 @@
     return `${shareBaseUrl()}/?room=${encodeURIComponent(state.roomCode || "")}`;
   }
 
+  async function copyText(text) {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+
   async function copyInvite() {
     const url = buildInviteUrl();
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       toast(`Link undangan disalin: ${url}`);
     } catch {
       toast(`Kode room: ${state.roomCode}`);
@@ -1078,12 +1119,24 @@
     const adminLink = info.admin_enabled
       ? `<a href="/admin" class="admin-link">Admin</a>`
       : "";
+    const baseUrl = shareBaseUrl();
     $("lanHintBox").innerHTML = `
-      <div>Alamat untuk teman <strong>${esc(shareBaseUrl())}</strong></div>
+      <button type="button" class="share-addr-btn" id="btnCopyBaseUrl" title="Salin alamat untuk teman">
+        <span class="share-addr-label">Alamat untuk teman</span>
+        <span class="share-addr-row"><strong>${esc(baseUrl)}</strong>${icon("copy", 14)}</span>
+      </button>
       <div class="server-meta-row">
         <span>${verParts.join(" • ")}</span>
         ${adminLink}
       </div>`;
+    $("btnCopyBaseUrl").addEventListener("click", async () => {
+      try {
+        await copyText(baseUrl);
+        toast("Alamat untuk teman disalin");
+      } catch {
+        toast(`Alamat: ${baseUrl}`, true);
+      }
+    });
   }
 
   function renderLiveRooms(rooms, hidden) {
@@ -1356,6 +1409,17 @@
         ? state.displayedPos[g.current_turn] ?? g.players[g.current_turn]?.position
         : -1;
 
+    const selTile = state.selectedTileId !== null ? board[state.selectedTileId] : null;
+    const isSameGroup = (a, b) =>
+      Boolean(
+        a &&
+          b &&
+          a.id !== b.id &&
+          ((a.kind === "property" && b.kind === "property" && a.group === b.group) ||
+            (a.kind === "transport" && b.kind === "transport") ||
+            (a.kind === "utility" && b.kind === "utility"))
+      );
+
     board.forEach((tile) => {
       const st = g?.tile_states?.[tile.id] || {
         owner: null,
@@ -1373,6 +1437,7 @@
       if (st.broken_road_turns > 0) el.classList.add("tile-broken");
       if (tile.id === activePlayerPos) el.classList.add("active-tile");
       if (tile.id === state.selectedTileId || tile.id === state.stripTileId) el.classList.add("selected-tile");
+      else if (isSameGroup(selTile, tile)) el.classList.add("same-group-tile");
       el.style.gridColumn = String(pos.col);
       el.style.gridRow = String(pos.row);
       el.title = tile.name;
@@ -2635,10 +2700,56 @@
   }
 
   // ---------- Peringkat sementara dan hasil akhir ----------
+  function launchConfetti() {
+    const card = $("rankCard");
+    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    card.querySelector(".confetti-layer")?.remove();
+    const colors = ["#eab308", "#1d5a44", "#f5edd6", "#db2777", "#0284c7"];
+    const layer = document.createElement("div");
+    layer.className = "confetti-layer";
+    layer.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 24; i += 1) {
+      const piece = document.createElement("span");
+      piece.className = "confetti-piece";
+      piece.style.left = `${(i * 4.1 + (i % 3) * 1.4).toFixed(1)}%`;
+      piece.style.background = colors[i % colors.length];
+      piece.style.setProperty("--drift", `${((i % 7) - 3) * 26}px`);
+      piece.style.setProperty("--spin", `${(i % 2 ? 1 : -1) * (360 + (i % 5) * 90)}deg`);
+      piece.style.setProperty("--dur", `${(1.8 + (i % 5) * 0.18).toFixed(2)}s`);
+      piece.style.setProperty("--delay", `${((i % 6) * 0.08).toFixed(2)}s`);
+      layer.appendChild(piece);
+    }
+    card.appendChild(layer);
+    setTimeout(() => layer.remove(), 2800);
+  }
+
+  function buildDiscordSummary(g) {
+    const { ranking, awards } = g.summary;
+    const winner = g.players[ranking[0].player_id];
+    const why =
+      g.phase.reason === "round_limit"
+        ? `Terkaya setelah ${g.round_limit} ronde`
+        : `Bertahan sampai semua lawan bangkrut di ronde ${g.round_number}`;
+    const lines = [
+      `**Monopoli Banda Aceh — ${winner.name} menang!**`,
+      why,
+      "",
+      ...ranking.map((r, i) => {
+        const p = g.players[r.player_id];
+        const status = r.bankrupt_round === null ? formatRp(r.worth) : `Bangkrut (ronde ${r.bankrupt_round})`;
+        const titles = awards.filter((a) => a.player_ids.includes(p.id)).map((a) => a.title);
+        const extra = titles.length ? ` | Gelar: ${titles.join(", ")}` : "";
+        return `${i + 1}. **${p.name}** — ${status}${extra}`;
+      }),
+    ];
+    return lines.join("\n");
+  }
+
   function showFinalResult() {
     if (state.game?.phase.phase !== "finished") return;
     playWinSound();
     openLeaderboardModal();
+    launchConfetti();
   }
 
   function openLeaderboardModal() {
@@ -2712,9 +2823,18 @@
       </section>
       <div class="modal-foot">
         <span class="muted-xs">${isHost ? "" : "Nunggu host untuk main lagi"}</span>
+        <button type="button" class="btn-secondary" id="btnResultCopy">${icon("copy", 16)} Salin untuk Discord</button>
         <button class="btn-secondary" id="btnResultLeave">Keluar</button>
         ${isHost ? `<button class="btn-primary" id="btnResultAgain">Main lagi</button>` : ""}
       </div>`;
+    $("btnResultCopy").addEventListener("click", async () => {
+      try {
+        await copyText(buildDiscordSummary(g));
+        toast("Ringkasan hasil disalin untuk Discord");
+      } catch {
+        toast("Gagal menyalin ringkasan", true);
+      }
+    });
     $("btnResultLeave").addEventListener("click", leaveRoom);
     $("btnResultAgain")?.addEventListener("click", () => sendAction({ type: "rematch" }));
 
