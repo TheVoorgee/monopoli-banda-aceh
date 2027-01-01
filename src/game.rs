@@ -10,6 +10,7 @@ use crate::board::{
 use crate::cards::{
     pemutihan_cards, penghitaman_cards, CardConfig, CardDef, CardEffect, DeckKind,
 };
+use crate::story::{GameSummary, Moment, MomentKind, PlayerStats};
 
 pub const MIN_PLAYERS: usize = 2;
 pub const MAX_PLAYERS: usize = 6;
@@ -68,6 +69,8 @@ pub struct Player {
     /// Bot tidak menawarkan trade lagi sebelum ronde ini
     #[serde(skip)]
     pub next_offer_round: u32,
+    #[serde(skip)]
+    pub stats: PlayerStats,
 }
 
 impl Player {
@@ -97,6 +100,7 @@ impl Player {
             connected: true,
             autopilot: false,
             next_offer_round: 0,
+            stats: PlayerStats::default(),
         }
     }
 
@@ -134,6 +138,9 @@ pub struct DebtState {
     pub feed_bonus_pot: bool,
     /// Jumlah langkah yang masih harus dijalani setelah utang lunas (denda Penjara giliran ke-3)
     pub resume_steps: Option<usize>,
+    /// Utang sewa, supaya pelunasannya tercatat sebagai pendapatan sewa pemilik
+    #[serde(skip)]
+    pub is_rent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -262,37 +269,6 @@ pub struct MoveTrace {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParkingAmbush {
-    pub seq: u64,
-    pub player_id: usize,
-    pub tile_name: String,
-    pub amount: i64,
-    pub quip: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
-pub enum GamePopup {
-    Card {
-        player_id: usize,
-        deck: DeckKind,
-        title: String,
-        text: String,
-        icon: String,
-        result_note: String,
-    },
-    SabangFerry {
-        player_id: usize,
-        amount: i64,
-    },
-    BonusCorner {
-        player_id: usize,
-        amount: i64,
-        got_free_upgrade: bool,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameState {
     pub board: Vec<TileDef>,
     pub tile_states: Vec<TileState>,
@@ -315,14 +291,20 @@ pub struct GameState {
     pub pending_auctions: Vec<PendingBankAuction>,
     pub trades: Vec<TradeOffer>,
     pub logs: Vec<LogEntry>,
-    pub last_popup: Option<GamePopup>,
-    pub popup_seq: u64,
-    pub last_parking_ambush: Option<ParkingAmbush>,
+    /// Kejadian penting terbaru, urut dari yang lama
+    pub moments: Vec<Moment>,
     pub turn_number: u32,
     /// 1 ronde = semua pemain aktif sudah mendapat giliran
     pub round_number: u32,
     /// `None` = main sampai semua lawan bangkrut
     pub round_limit: Option<u32>,
+    pub summary: Option<GameSummary>,
+    /// Kekayaan semua pemain di awal permainan dan di akhir tiap ronde
+    #[serde(skip)]
+    pub(crate) worth_history: Vec<Vec<i64>>,
+    /// Pemain yang bangkrut beserta rondenya, urut waktu
+    #[serde(skip)]
+    pub(crate) bankruptcies: Vec<(usize, u32)>,
     #[serde(skip)]
     pub card_config: CardConfig,
     #[serde(skip)]
@@ -342,7 +324,7 @@ pub struct GameState {
     #[serde(skip)]
     next_move_seq: u64,
     #[serde(skip)]
-    next_parking_seq: u64,
+    pub(crate) next_moment_id: u64,
 }
 
 impl GameState {
@@ -381,12 +363,13 @@ impl GameState {
             pending_auctions: Vec::new(),
             trades: Vec::new(),
             logs: Vec::new(),
-            last_popup: None,
-            popup_seq: 0,
-            last_parking_ambush: None,
+            moments: Vec::new(),
             turn_number: 0,
             round_number: 0,
             round_limit: None,
+            summary: None,
+            worth_history: Vec::new(),
+            bankruptcies: Vec::new(),
             card_config: CardConfig::default(),
             pemutihan_draw: pemutihan,
             pemutihan_discard: Vec::new(),
@@ -396,7 +379,7 @@ impl GameState {
             next_log_id: 1,
             next_trade_id: 1,
             next_move_seq: 1,
-            next_parking_seq: 1,
+            next_moment_id: 1,
         };
         gs.push_log(
             "info",
@@ -417,11 +400,6 @@ impl GameState {
             let drain = self.logs.len() - 80;
             self.logs.drain(0..drain);
         }
-    }
-
-    fn set_popup(&mut self, popup: GamePopup) {
-        self.popup_seq += 1;
-        self.last_popup = Some(popup);
     }
 
     fn record_move(&mut self, player_id: usize, from: usize, to: usize, teleport: bool) {
@@ -597,6 +575,7 @@ impl GameState {
         self.current_turn = 0;
         self.turn_number = 1;
         self.round_number = 1;
+        self.record_worth();
         self.phase = TurnPhase::AwaitingRoll;
         let first_name = self.players[0].name.clone();
         self.push_log(
@@ -731,6 +710,7 @@ impl GameState {
             return Err("Uang tunai tidak cukup untuk bayar tebusan Rp 500k.".into());
         }
         self.players[player_id].cash -= JAIL_BAIL;
+        self.players[player_id].stats.paid_out += JAIL_BAIL;
         self.bonus_pot += JAIL_BAIL;
         self.players[player_id].in_jail = false;
         self.players[player_id].jail_turns = 0;
@@ -772,6 +752,8 @@ impl GameState {
         self.doubles_count = 0;
         self.pending_extra_roll = false;
         self.record_move(player_id, old_pos, JAIL_TILE, true);
+        self.players[player_id].stats.jail_visits += 1;
+        self.push_moment(Moment::new(MomentKind::Jail, player_id).at(JAIL_TILE));
         self.phase = TurnPhase::AwaitingEndTurn;
     }
 
@@ -920,7 +902,7 @@ impl GameState {
         Ok(())
     }
 
-    fn maybe_trigger_tukang_parkir(&mut self, player_id: usize, tile_name: &str) {
+    fn maybe_trigger_tukang_parkir(&mut self, player_id: usize, tile_id: usize) {
         let chance = self.card_config.tukang_parkir_chance_pct;
         if chance == 0 || self.players[player_id].bankrupt {
             return;
@@ -932,6 +914,9 @@ impl GameState {
         let fee = self.card_config.tukang_parkir_fee;
         let paid = self.players[player_id].cash.max(0).min(fee);
         self.players[player_id].cash -= paid;
+        self.players[player_id].stats.paid_out += paid;
+        self.players[player_id].stats.parking_hits += 1;
+        let tile_name = self.board[tile_id].name.clone();
 
         let quips = [
             "PRIIIT! Terus... terus... balas kanan bang! Parkir sini ya!",
@@ -960,14 +945,12 @@ impl GameState {
             );
         }
 
-        self.last_parking_ambush = Some(ParkingAmbush {
-            seq: self.next_parking_seq,
-            player_id,
-            tile_name: tile_name.to_string(),
-            amount: paid,
-            quip,
-        });
-        self.next_parking_seq += 1;
+        self.push_moment(
+            Moment::new(MomentKind::Parkir, player_id)
+                .at(tile_id)
+                .money(-paid)
+                .text(quip),
+        );
     }
 
     fn resolve_landing(&mut self, player_id: usize, dice_total: usize) {
@@ -976,7 +959,7 @@ impl GameState {
         let pname = self.players[player_id].name.clone();
 
         // Peluang kecil tukang parkir tiba-tiba muncul di petak mana pun pemain mendarat!
-        self.maybe_trigger_tukang_parkir(player_id, &tile.name);
+        self.maybe_trigger_tukang_parkir(player_id, tile_id);
 
         match tile.kind {
             TileKind::Start => {
@@ -1014,11 +997,16 @@ impl GameState {
                         ),
                     );
                 }
-                self.set_popup(GamePopup::BonusCorner {
-                    player_id,
-                    amount: reward,
-                    got_free_upgrade: has_set,
-                });
+                self.push_moment(
+                    Moment::new(MomentKind::Bonus, player_id)
+                        .at(tile_id)
+                        .money(reward)
+                        .note(if has_set {
+                            "Dapat 1 tiket bangun rumah atau hotel gratis"
+                        } else {
+                            ""
+                        }),
+                );
                 self.finish_move_phase();
             }
             TileKind::Sabang { ferry_ticket } => {
@@ -1029,10 +1017,11 @@ impl GameState {
                         format_rp(ferry_ticket)
                     ),
                 );
-                self.set_popup(GamePopup::SabangFerry {
-                    player_id,
-                    amount: ferry_ticket,
-                });
+                self.push_moment(
+                    Moment::new(MomentKind::Sabang, player_id)
+                        .at(tile_id)
+                        .money(-ferry_ticket),
+                );
                 self.charge_player(
                     player_id,
                     Creditor::Bank,
@@ -1143,6 +1132,13 @@ impl GameState {
                                     tile.name
                                 ),
                             );
+                            self.push_moment(
+                                Moment::new(MomentKind::Rent, owner_id)
+                                    .with(player_id)
+                                    .at(tile_id)
+                                    .money(-normal_rent)
+                                    .note("Efek kartu Memuliakan Tamu: pemilik yang membayar"),
+                            );
                             self.charge_player(
                                 owner_id,
                                 Creditor::Player {
@@ -1186,6 +1182,17 @@ impl GameState {
                                 format_rp(rent)
                             ),
                         );
+                        self.push_moment(
+                            Moment::new(MomentKind::Rent, player_id)
+                                .with(owner_id)
+                                .at(tile_id)
+                                .money(-rent)
+                                .note(if state.double_rent_turns > 0 {
+                                    "Sewa 2 kali lipat, harga tanah sedang naik"
+                                } else {
+                                    ""
+                                }),
+                        );
                         self.charge_player(
                             player_id,
                             Creditor::Player {
@@ -1195,6 +1202,11 @@ impl GameState {
                             format!("Sewa {} kepada {owner_name}", tile.name),
                             false,
                         );
+                        if let TurnPhase::DebtResolution(debt) = &mut self.phase {
+                            debt.is_rent = true;
+                        } else {
+                            self.players[owner_id].stats.rent_received += rent;
+                        }
                         if !matches!(self.phase, TurnPhase::DebtResolution(_)) {
                             self.finish_move_phase();
                         }
@@ -1716,14 +1728,13 @@ impl GameState {
                         card.title
                     ),
                 );
-                self.set_popup(GamePopup::Card {
-                    player_id,
-                    deck: card.deck,
-                    title: card.title.clone(),
-                    text: card.text.clone(),
-                    icon: card.icon.clone(),
-                    result_note,
-                });
+                self.push_moment(
+                    Moment::new(card.deck.into(), player_id)
+                        .titled(card.title.clone())
+                        .text(card.text.clone())
+                        .icon(card.icon.clone())
+                        .note(result_note),
+                );
                 self.trigger_tax(player_id, tax_amt, "Pajak Mendadak (Kartu Penghitaman)".into());
                 return;
             }
@@ -1868,14 +1879,13 @@ impl GameState {
                     card.title
                 ),
             );
-            self.set_popup(GamePopup::Card {
-                player_id,
-                deck: card.deck,
-                title: card.title,
-                text: card.text,
-                icon: card.icon,
-                result_note,
-            });
+            self.push_moment(
+                Moment::new(card.deck.into(), player_id)
+                    .titled(card.title)
+                    .text(card.text)
+                    .icon(card.icon)
+                    .note(result_note),
+            );
         }
 
         if !handled_phase_transition && !matches!(self.phase, TurnPhase::DebtResolution(_)) {
@@ -1997,14 +2007,12 @@ impl GameState {
 
         self.sync_building_stock();
         self.push_log(log_kind, note.clone());
-        self.set_popup(GamePopup::Card {
-            player_id,
-            deck: choice.deck,
-            title: choice.card_title,
-            text: choice.prompt,
-            icon: choice.card_icon,
-            result_note: note,
-        });
+        self.push_moment(
+            Moment::new(choice.deck.into(), player_id)
+                .titled(choice.card_title)
+                .icon(choice.card_icon)
+                .note(note),
+        );
         self.finish_move_phase();
         Ok(())
     }
@@ -2046,6 +2054,7 @@ impl GameState {
         }
         if self.players[debtor_id].cash >= amount {
             self.players[debtor_id].cash -= amount;
+            self.players[debtor_id].stats.paid_out += amount;
             match creditor {
                 Creditor::Bank => {
                     if feed_bonus_pot {
@@ -2064,6 +2073,7 @@ impl GameState {
                 reason,
                 feed_bonus_pot,
                 resume_steps: None,
+                is_rent: false,
             });
         }
     }
@@ -2107,6 +2117,15 @@ impl GameState {
                 format!("{pname} membeli {tname} seharga {}.", format_rp(price)),
             );
         }
+        self.announce_ownership(
+            player_id,
+            &[tile_id],
+            Some(
+                Moment::new(MomentKind::Buy, player_id)
+                    .at(tile_id)
+                    .money(-price),
+            ),
+        );
         self.finish_move_phase();
         Ok(())
     }
@@ -2304,6 +2323,16 @@ impl GameState {
                     format_rp(price)
                 ),
             );
+            self.announce_ownership(
+                wid,
+                &tile_ids,
+                Some(
+                    Moment::new(MomentKind::Auction, wid)
+                        .at(tile_ids[0])
+                        .money(-price)
+                        .titled(label),
+                ),
+            );
         } else {
             self.push_log(
                 "info",
@@ -2380,6 +2409,7 @@ impl GameState {
         let pname = self.players[player_id].name.clone();
         let tname = self.board[tile_id].name.clone();
         let building = if self.tile_states[tile_id].houses == 5 {
+            self.push_moment(Moment::new(MomentKind::Hotel, player_id).at(tile_id));
             "Hotel".to_string()
         } else {
             format!("Rumah ke-{}", self.tile_states[tile_id].houses)
@@ -2532,6 +2562,7 @@ impl GameState {
         }
 
         self.players[player_id].cash -= debt.amount;
+        self.players[player_id].stats.paid_out += debt.amount;
         match debt.creditor {
             Creditor::Bank => {
                 if debt.feed_bonus_pot {
@@ -2540,6 +2571,9 @@ impl GameState {
             }
             Creditor::Player { player_id: cid } => {
                 self.players[cid].cash += debt.amount;
+                if debt.is_rent {
+                    self.players[cid].stats.rent_received += debt.amount;
+                }
             }
         }
 
@@ -2576,7 +2610,11 @@ impl GameState {
         let remaining_cash = self.players[player_id].cash.max(0);
         if let Creditor::Player { player_id: cid } = debt.creditor {
             self.players[cid].cash += remaining_cash;
+            if debt.is_rent {
+                self.players[cid].stats.rent_received += remaining_cash;
+            }
         }
+        self.players[player_id].stats.paid_out += remaining_cash;
 
         // Kembalikan keep cards ke discard deck
         for _ in 0..self.players[player_id].jail_free_cards {
@@ -2609,6 +2647,8 @@ impl GameState {
         self.players[player_id].tax_waiver_cards = 0;
         self.players[player_id].free_upgrades = 0;
         self.players[player_id].bankrupt = true;
+        self.bankruptcies.push((player_id, self.round_number));
+        self.push_moment(Moment::new(MomentKind::Bankrupt, player_id));
 
         let pname = self.players[player_id].name.clone();
         self.push_log(
@@ -2651,6 +2691,8 @@ impl GameState {
                 "win",
                 format!("{wname} memenangkan Monopoli Banda Aceh karena semua lawan bangkrut."),
             );
+            self.record_worth();
+            self.write_summary();
             return Ok(());
         }
 
@@ -2711,6 +2753,7 @@ impl GameState {
         // Selalu berhenti: setiap pemain yang dilewati mengurangi `skip_turns` miliknya.
         while let Some(cand) = self.next_active_player_after(cur) {
             if cand <= cur {
+                self.record_worth();
                 self.round_number += 1;
                 if self.round_limit.is_some_and(|limit| self.round_number > limit) {
                     self.finish_by_round_limit();
@@ -2742,14 +2785,7 @@ impl GameState {
     }
 
     fn finish_by_round_limit(&mut self) {
-        // Seri dimenangkan pemain dengan uang tunai terbanyak, lalu urutan main paling awal.
-        let Some(winner_id) = self
-            .players
-            .iter()
-            .filter(|p| !p.bankrupt)
-            .max_by_key(|p| (self.net_worth(p.id), p.cash, std::cmp::Reverse(p.id)))
-            .map(|p| p.id)
-        else {
+        let Some(winner_id) = self.ranking().first().map(|entry| entry.player_id) else {
             return;
         };
         let limit = self.round_limit.unwrap_or(self.round_number);
@@ -2764,6 +2800,7 @@ impl GameState {
             format_rp(self.net_worth(winner_id))
         );
         self.push_log("win", text);
+        self.write_summary();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2993,6 +3030,14 @@ impl GameState {
             "trade",
             format!("Trade {fname} dan {tname} disepakati."),
         );
+        for pid in [trade.from_player, trade.to_player] {
+            self.players[pid].stats.trades += 1;
+        }
+        self.push_moment(
+            Moment::new(MomentKind::Trade, trade.from_player).with(trade.to_player),
+        );
+        self.announce_ownership(trade.to_player, &trade.offer_tiles, None);
+        self.announce_ownership(trade.from_player, &trade.request_tiles, None);
         Ok(())
     }
 
@@ -3253,6 +3298,7 @@ mod tests {
             reason: "Utang".into(),
             feed_bonus_pot: false,
             resume_steps: None,
+            is_rent: false,
         });
         g.declare_bankruptcy(0).unwrap();
         match &g.phase {
@@ -3275,10 +3321,11 @@ mod tests {
         let cash_before = g.players[0].cash;
         g.roll_dice_with_values(0, 1, 2).unwrap(); // mendarat di Alue Naga (3)
         assert_eq!(g.players[0].cash, cash_before - 50_000);
-        let ambush = g.last_parking_ambush.as_ref().expect("Harus memicu tukang parkir");
+        let ambush = g.moments.last().expect("Harus memicu tukang parkir");
+        assert_eq!(ambush.kind, MomentKind::Parkir);
         assert_eq!(ambush.player_id, 0);
-        assert_eq!(ambush.amount, 50_000);
-        assert_eq!(ambush.tile_name, "Alue Naga");
+        assert_eq!(ambush.amount, -50_000);
+        assert_eq!(ambush.tile_id, Some(3)); // Alue Naga
 
         // Kasus dompet Rp 0 -> tetap santai, tidak bangkrut / tidak masuk DebtResolution
         g.players[1].cash = 0;
@@ -3286,7 +3333,7 @@ mod tests {
         g.roll_dice_with_values(1, 1, 2).unwrap();
         assert_eq!(g.players[1].cash, 0);
         assert!(matches!(g.phase, TurnPhase::AwaitingEndTurn));
-        assert_eq!(g.last_parking_ambush.as_ref().unwrap().amount, 0);
+        assert_eq!(g.moments.last().unwrap().amount, 0);
     }
 
     fn give_tiles(g: &mut GameState, pid: usize, tiles: &[usize]) {

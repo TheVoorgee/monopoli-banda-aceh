@@ -7,6 +7,12 @@
   <title>Monopoli Banda Aceh</title>
   <link rel="preload" href="/fonts/nunito.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles.css" />
+  <!-- Situs di belakang login: tanpa use-credentials manifest diminta tanpa cookie lalu ditolak -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/192.png" />
+  <link rel="apple-touch-icon" href="/icons/apple-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Monopoli" />
 </head>
 <body>
   <div id="app" class="shell mode-setup">
@@ -80,6 +86,10 @@
         </section>
 
         <div id="lanHintBox" class="panel-foot"></div>
+        <div id="installBox" class="install-box hidden">
+          <button id="btnInstall" class="btn-quiet"><i data-icon="smartphone" data-size="16"></i>Pasang di layar utama</button>
+          <p id="installHint" class="muted-xs">Mau dipasang di layar utama? Ketuk Bagikan, lalu Tambah ke Layar Utama</p>
+        </div>
       </div>
 
       <div id="lobbyPanel" class="panel-mode hidden">
@@ -152,6 +162,8 @@
                     <use href="#pintoSisi"/>
                     <use href="#pintoSisi" transform="matrix(-1 0 0 1 1178 0)"/>
                   </svg>
+                  <!-- Kejadian penting tampil di sini beberapa detik, menggantikan Pinto Aceh -->
+                  <div id="momentSlot" class="moment-slot" role="status"></div>
                   <div class="center-plaque">
                     <div class="plaque-main">Monopoli</div>
                     <div class="plaque-sub">Banda Aceh</div>
@@ -234,6 +246,8 @@
             </form>
           </div>
         </div>
+        <button id="btnReact" class="react-btn" aria-haspopup="true" aria-expanded="false" aria-controls="reactMenu"><i data-icon="smile" data-size="18"></i><span>Reaksi</span></button>
+        <div id="reactMenu" class="react-menu hidden" role="group" aria-label="Pilih reaksi"></div>
         <button id="activityToggleBtn" class="activity-pill">
           <i data-icon="message-circle" data-size="16"></i>
           <span id="activityLatestText" class="act-latest">Permainan dimulai</span>
@@ -295,22 +309,14 @@
       </div>
     </div>
 
-    <div id="eventModal" class="modal hidden" role="dialog" aria-modal="true">
-      <div class="modal-backdrop" data-close="eventModal"></div>
-      <div class="card-flip-stage">
-        <div id="eventModalCard" class="event-flip-card">
-          <div id="eventModalBody"></div>
-          <button class="event-close" data-close="eventModal">Lanjutkan</button>
-        </div>
-      </div>
-    </div>
-
     <div id="soundModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="soundTitle">
       <div class="modal-backdrop" data-close="soundModal"></div>
       <div class="modal-card sound-card">
-        <div class="modal-head"><h2 id="soundTitle">Suara</h2><button class="icon-btn" data-close="soundModal" aria-label="Tutup"><i data-icon="x" data-size="18"></i></button></div>
+        <div class="modal-head"><h2 id="soundTitle">Suara dan giliran</h2><button class="icon-btn" data-close="soundModal" aria-label="Tutup"><i data-icon="x" data-size="18"></i></button></div>
         <label class="switch-row"><span><strong>Efek suara</strong><span class="muted-xs">Dadu, langkah, kartu, dan uang</span></span><input type="checkbox" role="switch" class="switch" id="sfxSwitch" /></label>
         <label class="switch-row"><span><strong>Musik latar</strong><span class="muted-xs">Diunduh saat dinyalakan, sekitar 500 KB</span></span><input type="checkbox" role="switch" class="switch" id="musicSwitch" /></label>
+        <label class="switch-row"><span><strong>Tanda giliran</strong><span class="muted-xs">Bunyi, judul tab berkedip, dan getar di Android</span></span><input type="checkbox" role="switch" class="switch" id="alertSwitch" /></label>
+        <label class="switch-row" id="awakeRow"><span><strong>Layar tetap menyala</strong><span class="muted-xs">Selama permainan berjalan</span></span><input type="checkbox" role="switch" class="switch" id="awakeSwitch" /></label>
       </div>
     </div>
 
@@ -350,7 +356,7 @@
 
     <div id="leaderboardModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
       <div class="modal-backdrop" data-close="leaderboardModal"></div>
-      <div class="modal-card">
+      <div class="modal-card" id="rankCard">
         <div class="modal-head"><h2 id="rankTitle">Peringkat kekayaan</h2><button class="icon-btn" data-close="leaderboardModal" aria-label="Tutup"><i data-icon="x" data-size="18"></i></button></div>
         <div id="leaderboardBody" class="rank-list"></div>
       </div>
@@ -379,6 +385,8 @@
 
   <script src="/icons.js"></script>
   <script src="/audio.js"></script>
+  <script src="/chart.js"></script>
+  <script src="/device.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

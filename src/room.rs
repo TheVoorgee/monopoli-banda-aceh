@@ -21,6 +21,18 @@ const TURN_SECONDS: std::ops::RangeInclusive<u32> = 20..=600;
 /// Setelah waktunya habis sebanyak ini berturut-turut, pemain dianggap pergi.
 const TIMEOUTS_BEFORE_AUTOPILOT: u8 = 2;
 const MAX_ROOMS: usize = 500;
+/// Reaksi cepat. Daftar yang sama ada di `web/app.js`; server menolak teks lain.
+pub const REACTIONS: [&str; 8] = [
+    "Bayar!",
+    "Sabar dulu",
+    "Nego dong",
+    "Jangan dibeli",
+    "Hoki kali",
+    "Apes",
+    "Cepat sikit",
+    "Mantap",
+];
+const REACTION_COOLDOWN: Duration = Duration::from_secs(2);
 
 const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -108,6 +120,9 @@ pub enum ClientMsg {
     Chat {
         text: String,
     },
+    React {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -125,6 +140,11 @@ pub enum ServerMsg {
         /// Sisa waktu untuk keputusan yang sedang ditunggu. Dikirim sebagai durasi karena jam
         /// tiap perangkat bisa berbeda.
         turn_ms_left: Option<u64>,
+    },
+    /// Balon sesaat di samping nama pemain. Tidak disimpan, jadi tidak ikut `State`.
+    Reaction {
+        player_id: usize,
+        text: String,
     },
     /// Klien sudah bukan anggota room lagi (dikeluarkan host atau room-nya sudah tidak ada).
     Removed {
@@ -189,6 +209,7 @@ pub struct Room {
     timer: Option<TurnTimer>,
     /// Berapa kali berturut-turut pemain kehabisan waktu
     timeouts: HashMap<usize, u8>,
+    last_reaction: HashMap<usize, Instant>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -217,6 +238,7 @@ impl Room {
             turn_limit: None,
             timer: None,
             timeouts: HashMap::new(),
+            last_reaction: HashMap::new(),
         };
         (room, token)
     }
@@ -669,6 +691,26 @@ impl Room {
         }
     }
 
+    /// Meneruskan reaksi ke semua pemain. Yang dikirim terlalu rapat atau di luar daftar diabaikan
+    /// tanpa pesan galat, karena tombolnya sendiri sudah menahan jeda yang sama.
+    pub fn react(&mut self, player_id: usize, text: &str, now: Instant) {
+        let too_soon = self
+            .last_reaction
+            .get(&player_id)
+            .is_some_and(|last| now.duration_since(*last) < REACTION_COOLDOWN);
+        if too_soon
+            || matches!(self.game.phase, TurnPhase::Lobby)
+            || !REACTIONS.contains(&text)
+        {
+            return;
+        }
+        self.last_reaction.insert(player_id, now);
+        self.send_all(&ServerMsg::Reaction {
+            player_id,
+            text: text.into(),
+        });
+    }
+
     fn send_to(&self, player_id: usize, msg: &ServerMsg) {
         if let Some((_, tx)) = self.clients.get(&player_id) {
             if let Ok(json) = serde_json::to_string(msg) {
@@ -689,7 +731,11 @@ impl Room {
                 .as_ref()
                 .map(|t| t.ends_at.saturating_duration_since(now).as_millis() as u64),
         };
-        if let Ok(json) = serde_json::to_string(&payload) {
+        self.send_all(&payload);
+    }
+
+    fn send_all(&self, msg: &ServerMsg) {
+        if let Ok(json) = serde_json::to_string(msg) {
             for (_, tx) in self.clients.values() {
                 let _ = tx.send(json.clone());
             }
@@ -1084,6 +1130,23 @@ mod tests {
         let _friend = seat(&mut room, pid, "t".into());
         room.tick(Instant::now());
         assert_eq!(room.game.host_id, pid);
+    }
+
+    #[test]
+    fn reactions_reach_everyone_but_cannot_be_spammed() {
+        let (mut room, mut seats) = room_with(1);
+        let now = Instant::now();
+        let mut heard = |room: &mut Room, text: &str, at: Instant| {
+            while seats[1].rx.try_recv().is_ok() {}
+            room.react(0, text, at);
+            seats[1].rx.try_recv().is_ok()
+        };
+        assert!(!heard(&mut room, "Mantap", now), "belum ada di lobby");
+        room.start(0, None, None).unwrap();
+        assert!(heard(&mut room, "Mantap", now));
+        assert!(!heard(&mut room, "Apes", now + Duration::from_millis(500)));
+        assert!(heard(&mut room, "Apes", now + REACTION_COOLDOWN));
+        assert!(!heard(&mut room, "teks bebas", now + REACTION_COOLDOWN * 3));
     }
 
     #[test]

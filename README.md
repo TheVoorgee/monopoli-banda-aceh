@@ -11,7 +11,11 @@ Game papan **Monopoli 3D Klasik 40 Petak** bertema kota **Banda Aceh** dengan en
 - **Dua Mode**: Saat host menekan *Mulai main*, game bertanya mau main sampai bangkrut (default) atau dibatasi 20 / 35 / 50 ronde dengan pemenang kekayaan bersih terbanyak. Setelah selesai, **Main lagi** di room yang sama.
 - **Batas Waktu**: 45 detik, 90 detik (default), 3 menit, atau bebas untuk tiap keputusan. Waktu habis berarti satu langkah otomatis; dua kali berturut-turut, pemain dianggap pergi dan *autopilot* menyala.
 - **Bot Bisa Menawar**: Bot mengajukan trade untuk melengkapi warnanya, dengan harga yang sama seperti yang ia minta kalau kamu yang menawar.
-- **Ramah HP**: Tata letak potret khusus, geser dan cubit untuk menggeser/zoom papan.
+- **Ramah HP**: Tata letak potret khusus, geser dan cubit untuk menggeser/zoom papan, dan bisa dipasang ke layar utama.
+- **Momen di Tengah Papan**: Kartu, sewa, pembelian, lelang, trade, hotel, penjara, dan kebangkrutan tampil beberapa detik di tengah papan tanpa menutup tombol.
+- **Reaksi Cepat**: Delapan reaksi siap ketuk ("Bayar!", "Nego dong", "Apes", ...) muncul sebagai balon di samping nama pemain.
+- **Hasil Permainan**: Peringkat akhir, grafik kekayaan per ronde, dan gelar seperti Juragan Tanah, Dompet Bocor, dan Korban Parkir.
+- **Tanda Giliran**: Bunyi, judul tab berkedip, getar (Android), dan layar yang tetap menyala. Semuanya bisa dimatikan di menu suara.
 - **22 Kawasan Banda Aceh + 4 Transportasi + 2 Utilitas**: Masing-masing petak dilengkapi ilustrasi ikonik khas Banda Aceh (Masjid Raya Baiturrahman, Gunongan, Seulawah Blang Padang, PLTD Apung, Pelabuhan Ulee Lheue, Kopelma Darussalam, Pasar Aceh, Peunayong, dll.) dan 6 **bidak catur** (Raja, Ratu, Benteng, Gajah, Kuda, Pion).
 - **Animasi Interaktif & Shortcut Keyboard**: Animasi kocok dadu, bidak catur berjalan melompat petak per petak, animasi flip kartu 3D, efek suara sintetis, serta shortcut `[R]` Kocok Dadu, `[B]` Beli, `[A]` Lelang, `[E]` Akhiri Giliran.
 - **Aturan Khas Banda Aceh**:
@@ -21,7 +25,7 @@ Game papan **Monopoli 3D Klasik 40 Petak** bertema kota **Banda Aceh** dengan en
   - **Sudut Kiri Atas — PETAK BONUS**: Mengklaim seluruh **Pot Bonus** (akumulasi pajak, denda, & tiket kapal Sabang, min Rp 500 Rb) + **1× Upgrade Rumah/Hotel GRATIS** jika punya 1 set warna lengkap.
   - **Sudut Kanan Atas — SABANG (Pulau Weh)**: Setiap mendarat wajib membayar **Tiket Kapal Rp 1.000.000 ke Bank** (mengisi Pot Bonus), terlepas siapa pemilik wilayah mana pun.
   - **Deck PEMUTIHAN (17 Kartu Positif) & PENGHITAMAN (17 Kartu Negatif)**: Dua deck terpisah dengan *discard pile*, *auto-reshuffle*, *Keep Cards* (*Kartu Pemutihan Pajak*, *Bebas Penjara*), pemilihan target interaktif (*Investasi Berhasil, Renovasi Gratis, Harga Tanah Naik 2×, Santet Orang, Malaikat Penolong, Gempa Bumi, Kena Gusur, Kebakaran Rumah, Jalan Rusak*), efek durasi giliran (*Orang Dalam, Mati Lampu, Memuliakan Tamu, Diskon Beli Tanah 50%*), dan konfigurasi balancing terpusat (`CardConfig`).
-  - **🦺 Tukang Parkir Mendadak**: Peluang kecil (`4%`, dapat diatur di `CardConfig`) saat mendarat di petak mana pun untuk tiba-tiba muncul tukang parkir dengan biaya santai `Rp 50.000` (suara peluit dan celotehan di bilah atas, tidak pernah memicu kebangkrutan).
+  - **🦺 Tukang Parkir Mendadak**: Peluang kecil (`4%`, dapat diatur di `CardConfig`) saat mendarat di petak mana pun untuk tiba-tiba muncul tukang parkir dengan biaya santai `Rp 50.000` (suara peluit dan celotehan di tengah papan, tidak pernah memicu kebangkrutan).
   - **Menang & Lelang Bangkrut Diskon 70%**: Menang saat semua pemain lain bangkrut, atau terkaya saat batas ronde habis. Seluruh aset pemain bangkrut masuk ke Bank dan langsung dilelang **paket sebaris** (per sisi papan) dengan harga awal **diskon 70%**.
 
 ## Cara Menjalankan
