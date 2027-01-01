@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # Memasang image terbaru kalau tidak ada yang sedang main, dan kembali ke versi lama kalau yang baru gagal menyala.
-# Pakai --force untuk memasang sekarang juga, walaupun ada room yang berjalan.
+# Pakai --force (atau FORCE_UPDATE=1) untuk memasang sekarang juga, walaupun ada room yang berjalan.
 set -euo pipefail
+
+env_file=${ENV_FILE:-/etc/default/monopoli}
+if [[ -f "$env_file" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$env_file"
+  set +a
+fi
 
 image=${IMAGE:-ghcr.io/thevoorgee/monopoli-banda-aceh:latest}
 name=${NAME:-monopoli}
 port=${PORT:-3000}
 state=${STATE_DIRECTORY:-/var/lib/monopoli}
+force_update=${FORCE_UPDATE:-0}
 url=http://127.0.0.1:$port
 
 mkdir -p "$state"
@@ -14,9 +23,17 @@ exec 9>"$state/lock"
 flock -n 9 || { echo "Update lain sedang berjalan"; exit 0; }
 
 start() {
+  local extra_env=()
+  if [[ -n ${ADMIN_PASSWORD:-} ]]; then
+    extra_env+=(-e "ADMIN_PASSWORD=$ADMIN_PASSWORD")
+  fi
+  if [[ -n ${APP_ENV:-} ]]; then
+    extra_env+=(-e "APP_ENV=$APP_ENV")
+  fi
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --restart unless-stopped \
     --memory 256m --read-only --cap-drop ALL --security-opt no-new-privileges \
+    "${extra_env[@]}" \
     -p "$port:3000" "$1" >/dev/null
 }
 
@@ -33,7 +50,7 @@ new=$(docker image inspect -f '{{.Id}}' "$image")
 old=$(docker inspect -f '{{.Image}}' "$name" 2>/dev/null || true)
 [[ $new == "$old" ]] && exit 0
 
-if [[ ${1:-} != --force ]]; then
+if [[ ${1:-} != --force && $force_update != 1 ]]; then
   # Tanpa catatan ini, versi yang rusak dicoba lagi setiap kali timer berjalan
   [[ $new == "$(cat "$state/failed" 2>/dev/null)" ]] && exit 0
 
@@ -47,7 +64,9 @@ fi
 
 if start "$new" && healthy; then
   rm -f "$state/failed"
-  [[ -z $old ]] || docker image rm "$old" >/dev/null 2>&1 || true
+  if [[ -n $old ]]; then
+    docker image rm "$old" >/dev/null 2>&1 || true
+  fi
   echo "Terpasang: $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$new")"
   exit 0
 fi

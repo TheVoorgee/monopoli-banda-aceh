@@ -12,7 +12,9 @@ use crate::game::{GameState, TurnPhase};
 
 /// Jeda sebelum pemain yang terputus digantikan autopilot (atau dikeluarkan dari lobby).
 const DISCONNECT_GRACE: Duration = Duration::from_secs(45);
-/// Room tanpa satu pun pemain terhubung dihapus dari memori setelah selama ini.
+/// Lobby tanpa satu pun pemain terhubung cepat dibersihkan agar tidak menahan auto-update.
+const EMPTY_LOBBY_TTL: Duration = Duration::from_secs(3 * 60);
+/// Room yang sedang bermain tanpa satu pun pemain terhubung dihapus setelah selama ini.
 const EMPTY_ROOM_TTL: Duration = Duration::from_secs(60 * 60);
 const ROOM_TICK: Duration = Duration::from_millis(1900);
 const TURN_SECONDS: std::ops::RangeInclusive<u32> = 20..=600;
@@ -131,6 +133,36 @@ pub enum ServerMsg {
     Error {
         message: String,
     },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminPlayerSummary {
+    pub id: usize,
+    pub name: String,
+    pub color: String,
+    pub is_host: bool,
+    pub is_bot: bool,
+    pub connected: bool,
+    pub autopilot: bool,
+    pub bankrupt: bool,
+    pub cash: i64,
+    pub disconnected_for_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminRoomSummary {
+    pub code: String,
+    pub phase: String,
+    pub phase_label: String,
+    pub round_number: u32,
+    pub round_limit: Option<u32>,
+    pub max_players: usize,
+    pub online_count: usize,
+    pub human_count: usize,
+    pub bot_count: usize,
+    pub empty_for_secs: Option<u64>,
+    pub blocks_update: bool,
+    pub players: Vec<AdminPlayerSummary>,
 }
 
 pub type ClientTx = mpsc::UnboundedSender<String>;
@@ -297,6 +329,122 @@ impl Room {
         self.vacate_seat(target_id)
     }
 
+    /// Admin bisa mengeluarkan siapa pun (termasuk host) dari room mana pun.
+    pub fn admin_kick(&mut self, target_id: usize, reason: &str) -> Result<String, String> {
+        let Some(target) = self.game.players.get(target_id) else {
+            return Err("Pemain tidak ditemukan.".into());
+        };
+        if target.is_bot && !matches!(self.game.phase, TurnPhase::Lobby) {
+            return Err("Bot tidak bisa dikeluarkan saat permainan berjalan.".into());
+        }
+        let name = target.name.clone();
+        self.send_to(
+            target_id,
+            &ServerMsg::Removed {
+                message: reason.to_string(),
+            },
+        );
+        self.vacate_seat(target_id)?;
+        Ok(name)
+    }
+
+    /// Menutup room paksa dari panel admin; semua klien terhubung diberi tahu.
+    pub fn admin_close(&mut self, reason: &str) -> usize {
+        let notified = self.clients.len();
+        let msg = ServerMsg::Removed {
+            message: reason.to_string(),
+        };
+        if let Ok(json) = serde_json::to_string(&msg) {
+            for (_, tx) in self.clients.values() {
+                let _ = tx.send(json.clone());
+            }
+        }
+        self.clients.clear();
+        self.tokens.clear();
+        self.disconnected_at.clear();
+        notified
+    }
+
+    /// Kirim pengumuman admin ke obrolan & riwayat room.
+    pub fn admin_announce(&mut self, text: &str) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let clean: String = trimmed.chars().take(180).collect();
+        let msg = ChatMessage {
+            id: self.next_chat_id,
+            sender: "Admin".into(),
+            color: "#dba945".into(),
+            text: clean.clone(),
+        };
+        self.next_chat_id += 1;
+        self.chat.push(msg);
+        if self.chat.len() > 60 {
+            let drain = self.chat.len() - 60;
+            self.chat.drain(0..drain);
+        }
+        self.game
+            .push_log("info", format!("Pengumuman Admin: {clean}"));
+    }
+
+    pub fn blocks_update(&self) -> bool {
+        !matches!(self.game.phase, TurnPhase::Finished { .. })
+    }
+
+    pub fn admin_summary(&self, now: Instant) -> AdminRoomSummary {
+        let (phase, phase_label) = match &self.game.phase {
+            TurnPhase::Lobby => ("lobby".into(), "Lobby".into()),
+            TurnPhase::Finished { .. } => ("finished".into(), "Selesai".into()),
+            _ => {
+                let label = match self.game.round_limit {
+                    Some(lim) => format!("Bermain (Ronde {}/{lim})", self.game.round_number),
+                    None => format!("Bermain (Ronde {})", self.game.round_number),
+                };
+                ("playing".into(), label)
+            }
+        };
+        let online_count = self.clients.len();
+        let bot_count = self.game.players.iter().filter(|p| p.is_bot).count();
+        let human_count = self.game.players.len().saturating_sub(bot_count);
+        let players = self
+            .game
+            .players
+            .iter()
+            .map(|p| AdminPlayerSummary {
+                id: p.id,
+                name: p.name.clone(),
+                color: p.color.clone(),
+                is_host: p.id == self.game.host_id,
+                is_bot: p.is_bot,
+                connected: p.connected,
+                autopilot: p.autopilot,
+                bankrupt: p.bankrupt,
+                cash: p.cash,
+                disconnected_for_secs: self
+                    .disconnected_at
+                    .get(&p.id)
+                    .map(|since| now.duration_since(*since).as_secs()),
+            })
+            .collect();
+        AdminRoomSummary {
+            code: self.code.clone(),
+            phase,
+            phase_label,
+            round_number: self.game.round_number,
+            round_limit: self.game.round_limit,
+            max_players: self.game.max_players,
+            online_count,
+            human_count,
+            bot_count,
+            empty_for_secs: self
+                .empty_since
+                .map(|since| now.duration_since(since).as_secs()),
+            blocks_update: self.blocks_update(),
+            players,
+        }
+    }
+
     /// Pemain boleh menitipkan gilirannya sendiri; host boleh melakukannya untuk pemain yang AFK.
     pub fn set_autopilot(
         &mut self,
@@ -443,11 +591,19 @@ impl Room {
 
     /// Satu langkah berkala: tangani pemain yang terputus, lalu jalankan giliran bot.
     pub fn tick(&mut self, now: Instant) -> TickOutcome {
+        if self.game.players.is_empty() {
+            return TickOutcome::Expired;
+        }
         if self.clients.is_empty() {
             // Permainan dijeda selama tidak ada yang menonton, jadi bot tidak menghabiskan game sendirian.
             self.timer = None;
             let since = *self.empty_since.get_or_insert(now);
-            return if now.duration_since(since) >= EMPTY_ROOM_TTL {
+            let ttl = if matches!(self.game.phase, TurnPhase::Lobby) {
+                EMPTY_LOBBY_TTL
+            } else {
+                EMPTY_ROOM_TTL
+            };
+            return if now.duration_since(since) >= ttl {
                 TickOutcome::Expired
             } else {
                 TickOutcome::Idle
@@ -544,9 +700,35 @@ impl Room {
 #[derive(Clone, Default)]
 pub struct RoomManager {
     pub rooms: Arc<RwLock<HashMap<String, Arc<Mutex<Room>>>>>,
+    maintenance: Arc<RwLock<Option<String>>>,
 }
 
 impl RoomManager {
+    pub async fn maintenance_status(&self) -> Option<String> {
+        self.maintenance.read().await.clone()
+    }
+
+    pub async fn set_maintenance(
+        &self,
+        enabled: bool,
+        message: Option<String>,
+    ) -> Option<String> {
+        let mut guard = self.maintenance.write().await;
+        if enabled {
+            let msg = message
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    "Server sedang bersiap update ke versi baru. Tunggu sebentar ya!".into()
+                });
+            *guard = Some(msg.clone());
+            Some(msg)
+        } else {
+            *guard = None;
+            None
+        }
+    }
+
     pub async fn create_room(
         &self,
         host_name: String,
@@ -554,6 +736,9 @@ impl RoomManager {
         conn_id: Uuid,
         tx: ClientTx,
     ) -> Result<(String, usize, String, Arc<Mutex<Room>>), String> {
+        if let Some(msg) = self.maintenance_status().await {
+            return Err(msg);
+        }
         let mut rooms = self.rooms.write().await;
         if rooms.len() >= MAX_ROOMS {
             return Err("Server sedang penuh, coba lagi nanti ya.".into());
@@ -612,10 +797,127 @@ impl RoomManager {
         let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
         let mut active = 0;
         for room in rooms {
-            let finished = matches!(room.lock().await.game.phase, TurnPhase::Finished { .. });
-            active += usize::from(!finished);
+            active += usize::from(room.lock().await.blocks_update());
         }
         active
+    }
+
+    pub async fn online_players(&self) -> usize {
+        let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
+        let mut total = 0;
+        for room in rooms {
+            total += room.lock().await.clients.len();
+        }
+        total
+    }
+
+    pub async fn admin_rooms(&self) -> Vec<AdminRoomSummary> {
+        let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
+        let now = Instant::now();
+        let mut list = Vec::with_capacity(rooms.len());
+        for room in rooms {
+            list.push(room.lock().await.admin_summary(now));
+        }
+        list.sort_by(|a, b| {
+            b.blocks_update
+                .cmp(&a.blocks_update)
+                .then_with(|| b.online_count.cmp(&a.online_count))
+                .then_with(|| a.code.cmp(&b.code))
+        });
+        list
+    }
+
+    pub async fn admin_kick_player(
+        &self,
+        room_code: &str,
+        player_id: usize,
+    ) -> Result<String, String> {
+        let code = room_code.trim().to_uppercase();
+        let arc_room = self
+            .rooms
+            .read()
+            .await
+            .get(&code)
+            .cloned()
+            .ok_or_else(|| format!("Room '{code}' tidak ditemukan."))?;
+
+        let (kicked_name, remove_empty_room) = {
+            let mut room = arc_room.lock().await;
+            let name = room.admin_kick(player_id, "Kamu dikeluarkan dari room oleh admin.")?;
+            let empty_lobby = room.game.players.is_empty();
+            if !empty_lobby {
+                room.broadcast_state();
+            }
+            (name, empty_lobby)
+        };
+        if remove_empty_room {
+            self.rooms.write().await.remove(&code);
+        }
+        Ok(kicked_name)
+    }
+
+    pub async fn admin_close_room(
+        &self,
+        room_code: &str,
+        reason: Option<String>,
+    ) -> Result<usize, String> {
+        let code = room_code.trim().to_uppercase();
+        let arc_room = self
+            .rooms
+            .write()
+            .await
+            .remove(&code)
+            .ok_or_else(|| format!("Room '{code}' tidak ditemukan."))?;
+        let msg = reason
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Room ditutup oleh admin (persiapan pembaruan server).".into());
+        let notified = arc_room.lock().await.admin_close(&msg);
+        Ok(notified)
+    }
+
+    /// Menghapus semua room yang tidak punya pemain terhubung (atau sudah selesai dan kosong).
+    pub async fn admin_cleanup_idle(&self) -> usize {
+        let entries: Vec<(String, Arc<Mutex<Room>>)> = self
+            .rooms
+            .read()
+            .await
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut to_remove = Vec::new();
+        for (code, room) in entries {
+            let r = room.lock().await;
+            let finished = matches!(r.game.phase, TurnPhase::Finished { .. });
+            if r.clients.is_empty() || finished {
+                to_remove.push((code, room.clone()));
+            }
+        }
+        let mut removed = 0;
+        let mut map = self.rooms.write().await;
+        for (code, room) in to_remove {
+            if map.remove(&code).is_some() {
+                room.lock()
+                    .await
+                    .admin_close("Room dibersihkan oleh admin.");
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    pub async fn admin_broadcast(&self, message: String) -> usize {
+        let trimmed = message.trim();
+        if trimmed.is_empty() {
+            return 0;
+        }
+        let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
+        for room in &rooms {
+            let mut r = room.lock().await;
+            r.admin_announce(trimmed);
+            r.broadcast_state();
+        }
+        rooms.len()
     }
 
     fn spawn_room_runner(&self, code: String, room: Arc<Mutex<Room>>) {
@@ -623,6 +925,9 @@ impl RoomManager {
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(ROOM_TICK).await;
+                if !rooms.read().await.contains_key(&code) {
+                    break;
+                }
                 let mut r = room.lock().await;
                 match r.tick(Instant::now()) {
                     TickOutcome::Idle => {}
@@ -893,5 +1198,74 @@ mod tests {
         room.start(0, None, None).unwrap();
         room.sync_timer(Instant::now());
         assert!(room.timer.is_none(), "tanpa batas waktu tidak ada hitungan");
+    }
+
+    #[test]
+    fn empty_lobby_expires_much_faster_than_running_game() {
+        let (mut room, seats) = room_with(0);
+        room.detach_client(0, seats[0].conn);
+        let start = Instant::now();
+        assert_eq!(room.tick(start), TickOutcome::Idle);
+        assert_eq!(
+            room.tick(start + EMPTY_LOBBY_TTL - Duration::from_secs(1)),
+            TickOutcome::Idle
+        );
+        assert_eq!(room.tick(start + EMPTY_LOBBY_TTL), TickOutcome::Expired);
+    }
+
+    #[tokio::test]
+    async fn admin_can_list_kick_close_broadcast_and_toggle_maintenance() {
+        let manager = RoomManager::default();
+        let (tx0, mut rx0) = mpsc::unbounded_channel();
+        let (tx1, mut rx1) = mpsc::unbounded_channel();
+        let (code, _, _, _) = manager
+            .create_room("Host".into(), 4, Uuid::new_v4(), tx0)
+            .await
+            .unwrap();
+        manager
+            .join_room(&code, "Tamu".into(), None, Uuid::new_v4(), tx1)
+            .await
+            .unwrap();
+
+        let list = manager.admin_rooms().await;
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].code, code);
+        assert_eq!(list[0].online_count, 2);
+        assert!(list[0].blocks_update);
+
+        // Broadcast masuk ke chat/log
+        assert_eq!(manager.admin_broadcast("Update bentar lagi".into()).await, 1);
+        let bcast = rx0.try_recv().unwrap();
+        assert!(bcast.contains("Update bentar lagi"));
+
+        // Kick tamu oleh admin
+        let kicked = manager.admin_kick_player(&code, 1).await.unwrap();
+        assert_eq!(kicked, "Tamu");
+        let _ = rx1.try_recv(); // state broadcast sebelumnya
+        let removed_msg = rx1.try_recv().unwrap();
+        assert!(removed_msg.contains(r#""type":"removed""#));
+
+        // Maintenance mode menolak pembuatan room baru
+        manager
+            .set_maintenance(true, Some("Lagi update".into()))
+            .await;
+        let (tx2, _rx2) = mpsc::unbounded_channel();
+        let blocked = manager
+            .create_room("Baru".into(), 2, Uuid::new_v4(), tx2)
+            .await;
+        assert!(blocked.is_err());
+
+        // Tutup room oleh admin -> active_rooms jadi 0
+        let notified = manager.admin_close_room(&code, None).await.unwrap();
+        assert_eq!(notified, 1);
+        assert_eq!(manager.active_rooms().await, 0);
+
+        // Matikan maintenance -> boleh bikin room lagi
+        manager.set_maintenance(false, None).await;
+        let (tx3, _rx3) = mpsc::unbounded_channel();
+        assert!(manager
+            .create_room("Lagi".into(), 2, Uuid::new_v4(), tx3)
+            .await
+            .is_ok());
     }
 }

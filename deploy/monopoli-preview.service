@@ -1,0 +1,15 @@
+[Unit]
+Description=Pasang versi terbaru Monopoli Banda Aceh (Server Preview)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=NAME=monopoli-preview
+Environment=PORT=3001
+Environment=APP_ENV=preview
+Environment=FORCE_UPDATE=1
+Environment=ENV_FILE=/etc/default/monopoli-preview
+ExecStart=/usr/local/bin/monopoli-update
+StateDirectory=monopoli-preview
