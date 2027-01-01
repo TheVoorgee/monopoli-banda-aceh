@@ -210,6 +210,8 @@ button, input, select {
   font-weight: 700;
   cursor: pointer;
 }
+.cap-pill:disabled { cursor: default; }
+#lobbyPanel .capacity-pills { grid-template-columns: repeat(4, 1fr); }
 .cap-pill.active {
   background: rgba(216, 171, 76, 0.16);
   color: var(--gold-bright);
@@ -426,6 +428,7 @@ button, input, select {
   justify-content: center;
   overflow: hidden;
   cursor: grab;
+  touch-action: none;
   background: radial-gradient(circle at 50% 45%, #243734 0%, #142222 52%, #081012 100%);
 }
 
@@ -862,6 +865,13 @@ button, input, select {
   cursor: pointer;
   flex-shrink: 0;
 }
+.hud-p-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hud-p-host-btns { display: flex; gap: 6px; margin-left: auto; }
 .hud-p-trade-icon:hover { border-color: var(--gold); color: var(--gold-bright); }
 
 .hud-pending-trades {
@@ -2219,8 +2229,58 @@ button, input, select {
 @media (max-width: 700px) {
   .trade-columns { grid-template-columns: 1fr; }
   .trade-mid-arrow { display: none; }
-  .shell.mode-playing .board-viewport { margin-right: 0; width: min(94vw, 560px); }
-  .hud-right-players { top: auto; bottom: 136px; right: 10px; width: 210px; max-height: 36vh; }
-  .activity-dock { bottom: 136px; left: 10px; }
-  .action-dock { flex-direction: column; align-items: stretch; gap: 8px; padding: 9px 11px; }
+
+  /* Sebelum main, halaman tetap bisa digulir dengan jari di atas papan pratinjau */
+  .shell.mode-setup .table-stage { touch-action: pan-y; }
+  .shell.mode-setup .board-viewport { width: 92vw; }
+  .shell.mode-setup .stage-hint { display: none; }
+
+  /* Urutan layar potret: status, toolbar, kartu pemain (geser samping), papan, aktivitas, aksi */
+  .shell.mode-playing .table-stage { height: 100dvh; }
+  .hud-top-bar { top: 8px; left: 8px; right: 8px; flex-wrap: wrap; gap: 6px; }
+  .hud-top-left { order: 1; gap: 4px; }
+  .hud-top-center { order: 2; max-width: 100%; overflow: hidden; }
+  .floating-toolbar { order: 3; }
+  .shell.mode-playing .floating-toolbar { width: 100%; justify-content: space-between; }
+  .hud-pill { padding: 5px 9px; font-size: 0.7rem; }
+  #hudTurnLabel { overflow: hidden; text-overflow: ellipsis; }
+
+  .hud-right-players { top: 118px; left: 8px; right: 8px; width: auto; max-height: none; }
+  .hud-right-head { display: none; }
+  .hud-players-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .hud-players-list .hud-player-card { flex: 0 0 168px; padding: 8px 10px; }
+  .hud-players-list .hud-p-props,
+  .hud-players-list .hud-p-sub { display: none; }
+  .hud-players-list .chess-avatar { width: 30px; height: 30px; }
+  .hud-players-list .hud-p-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hud-players-list .hud-p-foot .muted-xs { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #btnResetCam { display: none; }
+  .toast-area { width: calc(100vw - 16px); }
+  .hud-pending-trades { max-height: 34dvh; overflow-y: auto; }
+
+  .shell.mode-playing .board-viewport,
+  .shell.mode-playing.players-collapsed .board-viewport {
+    width: min(96vw, calc(100dvh - 430px));
+    margin: 96px 0 0;
+  }
+  .board-slab { padding: 4px; }
+  .board-grid {
+    grid-template-columns: 1.48fr repeat(9, minmax(0, 1fr)) 1.48fr;
+    grid-template-rows: 1.48fr repeat(9, minmax(0, 1fr)) 1.48fr;
+  }
+  /* Petak hanya selebar +-30px: cukup warna, ikon, pemilik & bidak. Detail muncul saat diketuk. */
+  .tile, .tile-inner { min-width: 0; min-height: 0; overflow: hidden; }
+  .tile:not(.corner) .tile-name,
+  .tile:not(.corner) .tile-price-bar,
+  .corner .corner-sub,
+  .corner .corner-banner { display: none; }
+  .corner .tile-name { font-size: 0.5rem !important; }
+  .tile-inner { justify-content: center; }
+  .center-status-pill { display: none; }
+
+  .activity-dock { bottom: 142px; left: 8px; right: 8px; }
+  .activity-pill { max-width: 100%; padding: 6px 12px; }
+  .activity-expanded { width: 100%; }
+  .action-dock { bottom: 8px; min-width: 0; width: calc(100vw - 16px); flex-direction: column; align-items: stretch; gap: 8px; padding: 9px 11px; }
+  .property-drawer { top: 104px; left: 8px; right: 8px; width: auto; max-height: calc(100dvh - 250px); }
 }

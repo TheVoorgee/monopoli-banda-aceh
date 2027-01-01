@@ -6,6 +6,7 @@ mod room;
 
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -18,11 +19,18 @@ use serde::Serialize;
 use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
-use crate::room::{ensure_bot_runner, ClientMsg, Room, RoomManager, ServerMsg};
+use crate::room::{ClientMsg, Room, RoomManager, ServerMsg};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLES_CSS: &str = include_str!("../web/styles.css");
 const APP_JS: &str = include_str!("../web/app.js");
+
+/// Pesan klien paling besar (penawaran trade) jauh di bawah ini.
+const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024;
+/// Ping berkala menjaga koneksi lewat proxy/tunnel; browser membalas pong otomatis.
+const PING_INTERVAL: Duration = Duration::from_secs(20);
+/// Tanpa kabar selama ini berarti koneksi sudah mati (misal Wi-Fi HP putus tanpa close frame).
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(50);
 
 #[derive(Clone)]
 struct AppState {
@@ -60,14 +68,7 @@ async fn main() {
         lan_ip: lan_ip.clone(),
     };
 
-    let app = Router::new()
-        .route("/", get(serve_index))
-        .route("/styles.css", get(serve_css))
-        .route("/app.js", get(serve_js))
-        .route("/api/info", get(serve_info))
-        .route("/api/board", get(serve_board))
-        .route("/ws", get(ws_handler))
-        .with_state(state);
+    let app = build_router(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     println!("====================================================");
@@ -82,9 +83,39 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("Gagal bind port server");
-    axum::serve(listener, app)
-        .await
-        .expect("Server Axum berhenti karena error");
+    tokio::select! {
+        res = axum::serve(listener, app) => res.expect("Server Axum berhenti karena error"),
+        _ = shutdown_signal() => println!("Server dihentikan. Sampai jumpa!"),
+    }
+}
+
+fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(serve_index))
+        .route("/styles.css", get(serve_css))
+        .route("/app.js", get(serve_js))
+        .route("/api/info", get(serve_info))
+        .route("/api/board", get(serve_board))
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/ws", get(ws_handler))
+        .with_state(state)
+}
+
+/// Ctrl+C di terminal, atau SIGTERM dari `docker stop` / systemd.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term = signal(SignalKind::terminate()).expect("Gagal memasang handler SIGTERM");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 async fn serve_index() -> Html<&'static str> {
@@ -123,7 +154,8 @@ async fn serve_board() -> Json<Vec<board::TileDef>> {
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, st))
+    ws.max_message_size(MAX_WS_MESSAGE_BYTES)
+        .on_upgrade(move |socket| handle_socket(socket, st))
 }
 
 async fn handle_socket(socket: WebSocket, state: AppState) {
@@ -131,17 +163,26 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
 
     let write_task = tokio::spawn(async move {
-        while let Some(msg) = out_rx.recv().await {
-            if ws_tx.send(Message::Text(msg.into())).await.is_err() {
+        let mut ping = tokio::time::interval(PING_INTERVAL);
+        loop {
+            let frame = tokio::select! {
+                msg = out_rx.recv() => match msg {
+                    Some(text) => Message::Text(text.into()),
+                    None => break,
+                },
+                _ = ping.tick() => Message::Ping(Default::default()),
+            };
+            if ws_tx.send(frame).await.is_err() {
                 break;
             }
         }
     });
 
     let conn_id = Uuid::new_v4();
-    let mut active_room: Option<(Arc<Mutex<Room>>, usize)> = None;
+    // Pemain dikenali lewat token, bukan ID: ID bergeser kalau ada yang keluar dari lobby.
+    let mut active_room: Option<(Arc<Mutex<Room>>, String)> = None;
 
-    while let Some(Ok(frame)) = ws_rx.next().await {
+    while let Ok(Some(Ok(frame))) = tokio::time::timeout(CLIENT_TIMEOUT, ws_rx.next()).await {
         let Message::Text(raw) = frame else {
             if matches!(frame, Message::Close(_)) {
                 break;
@@ -160,71 +201,57 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
         match msg {
             ClientMsg::CreateRoom { name, max_players } => {
-                if let Some((old_room, old_pid)) = active_room.take() {
-                    let mut r = old_room.lock().await;
-                    r.detach_client(old_pid, conn_id);
-                    r.broadcast_state();
-                }
-                let (code, pid, token, room_arc) = state
+                detach_from_room(active_room.take(), conn_id).await;
+                let created = state
                     .manager
                     .create_room(name, max_players.unwrap_or(4), conn_id, out_tx.clone())
                     .await;
-                send_msg(
-                    &out_tx,
-                    &ServerMsg::Joined {
-                        room_code: code,
-                        player_id: pid,
-                        token,
-                    },
-                );
-                {
-                    let r = room_arc.lock().await;
-                    r.broadcast_state();
+                match created {
+                    Ok(joined) => active_room = Some(announce_join(&out_tx, joined).await),
+                    Err(err) => send_error(&out_tx, err),
                 }
-                active_room = Some((room_arc, pid));
             }
             ClientMsg::JoinRoom {
                 room_code,
                 name,
                 token,
             } => {
-                if let Some((old_room, old_pid)) = active_room.take() {
-                    let mut r = old_room.lock().await;
-                    r.detach_client(old_pid, conn_id);
-                    r.broadcast_state();
-                }
+                detach_from_room(active_room.take(), conn_id).await;
+                let is_reconnect = token.is_some();
                 match state
                     .manager
                     .join_room(&room_code, name, token, conn_id, out_tx.clone())
                     .await
                 {
-                    Ok((code, pid, tok, room_arc)) => {
-                        send_msg(
-                            &out_tx,
-                            &ServerMsg::Joined {
-                                room_code: code,
-                                player_id: pid,
-                                token: tok,
-                            },
-                        );
-                        {
-                            let r = room_arc.lock().await;
-                            r.broadcast_state();
-                        }
-                        active_room = Some((room_arc, pid));
+                    Ok(joined) => active_room = Some(announce_join(&out_tx, joined).await),
+                    // Sesi lama sudah tidak berlaku: klien harus kembali ke halaman awal.
+                    Err(message) if is_reconnect => {
+                        send_msg(&out_tx, &ServerMsg::Removed { message })
                     }
                     Err(err) => send_error(&out_tx, err),
                 }
             }
+            ClientMsg::LeaveRoom => {
+                if let Some((room_arc, token)) = active_room.take() {
+                    let mut r = room_arc.lock().await;
+                    if let Some(pid) = r.player_id_for(&token) {
+                        let _ = r.leave(pid);
+                        r.broadcast_state();
+                    }
+                }
+            }
             action => {
-                let Some((room_arc, pid)) = active_room.as_ref() else {
+                let Some((room_arc, token)) = active_room.as_ref() else {
                     send_error(&out_tx, "Bergabung atau buat room terlebih dahulu.".into());
                     continue;
                 };
-                let pid = *pid;
-                let mut should_start_bots = false;
                 let result: Result<(), String> = {
                     let mut r = room_arc.lock().await;
+                    let Some(pid) = r.player_id_for(token) else {
+                        drop(r);
+                        active_room = None;
+                        continue;
+                    };
                     let res = match action {
                         ClientMsg::AddBot { name } => {
                             if pid != r.game.host_id {
@@ -244,14 +271,13 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                 r.game.add_player(bot_name, true).map(|_| ())
                             }
                         }
-                        ClientMsg::RemoveBot { bot_id } => r.game.remove_bot(pid, bot_id),
-                        ClientMsg::StartGame => {
-                            let ok = r.game.start_game(pid);
-                            if ok.is_ok() {
-                                should_start_bots = true;
-                            }
-                            ok
+                        ClientMsg::KickPlayer { player_id } => r.kick(pid, player_id),
+                        ClientMsg::SetRoundLimit { rounds } => r.game.set_round_limit(pid, rounds),
+                        ClientMsg::SetAutopilot { player_id, enabled } => {
+                            r.set_autopilot(pid, player_id, enabled)
                         }
+                        ClientMsg::StartGame => r.game.start_game(pid),
+                        ClientMsg::Rematch => r.rematch(pid),
                         ClientMsg::RollDice => r.game.roll_dice(pid).map(|_| ()),
                         ClientMsg::PayJailBail => r.game.pay_jail_bail(pid),
                         ClientMsg::UseJailCard => r.game.use_jail_free_card(pid),
@@ -302,7 +328,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             r.add_chat(pid, text);
                             Ok(())
                         }
-                        ClientMsg::CreateRoom { .. } | ClientMsg::JoinRoom { .. } => unreachable!(),
+                        ClientMsg::CreateRoom { .. }
+                        | ClientMsg::JoinRoom { .. }
+                        | ClientMsg::LeaveRoom => unreachable!(),
                     };
                     if res.is_ok() {
                         r.broadcast_state();
@@ -312,19 +340,38 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
                 if let Err(err) = result {
                     send_error(&out_tx, err);
-                } else if should_start_bots {
-                    ensure_bot_runner(room_arc.clone());
                 }
             }
         }
     }
 
-    if let Some((room_arc, pid)) = active_room {
-        let mut r = room_arc.lock().await;
+    detach_from_room(active_room, conn_id).await;
+    write_task.abort();
+}
+
+async fn announce_join(
+    out_tx: &mpsc::UnboundedSender<String>,
+    (room_code, player_id, token, room): (String, usize, String, Arc<Mutex<Room>>),
+) -> (Arc<Mutex<Room>>, String) {
+    send_msg(
+        out_tx,
+        &ServerMsg::Joined {
+            room_code,
+            player_id,
+            token: token.clone(),
+        },
+    );
+    room.lock().await.broadcast_state();
+    (room, token)
+}
+
+async fn detach_from_room(active: Option<(Arc<Mutex<Room>>, String)>, conn_id: Uuid) {
+    let Some((room, token)) = active else { return };
+    let mut r = room.lock().await;
+    if let Some(pid) = r.player_id_for(&token) {
         r.detach_client(pid, conn_id);
         r.broadcast_state();
     }
-    write_task.abort();
 }
 
 fn send_msg(tx: &mpsc::UnboundedSender<String>, msg: &ServerMsg) {
@@ -342,4 +389,109 @@ fn detect_lan_ip() -> Option<String> {
     socket.connect("8.8.8.8:80").ok()?;
     let addr = socket.local_addr().ok()?;
     Some(addr.ip().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+    use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+
+    struct Client(WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>);
+
+    impl Client {
+        async fn connect(addr: SocketAddr) -> Self {
+            Self(connect_async(format!("ws://{addr}/ws")).await.unwrap().0)
+        }
+
+        async fn send(&mut self, msg: Value) {
+            self.0
+                .send(WsMessage::Text(msg.to_string().into()))
+                .await
+                .unwrap();
+        }
+
+        /// Membaca sampai ada pesan yang cocok, supaya test tidak bergantung pada urutan broadcast.
+        async fn wait_for(&mut self, what: &str, pred: impl Fn(&Value) -> bool) -> Value {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let WsMessage::Text(t) = self.0.next().await.unwrap().unwrap() {
+                        let v: Value = serde_json::from_str(&t).unwrap();
+                        if pred(&v) {
+                            return v;
+                        }
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("tidak menerima: {what}"))
+        }
+    }
+
+    async fn spawn_server() -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(AppState {
+            manager: RoomManager::default(),
+            port: addr.port(),
+            lan_ip: None,
+        });
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        addr
+    }
+
+    #[tokio::test]
+    async fn friends_can_create_join_play_reconnect_and_leave_over_websocket() {
+        let addr = spawn_server().await;
+        let mut host = Client::connect(addr).await;
+        host.send(json!({"type": "create_room", "name": "Cut Nyak", "max_players": 3}))
+            .await;
+        let joined = host.wait_for("joined", |m| m["type"] == "joined").await;
+        let code = joined["room_code"].as_str().unwrap().to_string();
+
+        let mut friend = Client::connect(addr).await;
+        friend
+            .send(json!({"type": "join_room", "room_code": code.to_lowercase(), "name": "Teuku", "token": null}))
+            .await;
+        let fj = friend.wait_for("joined", |m| m["type"] == "joined").await;
+        assert_eq!(fj["player_id"], 1);
+
+        friend.send(json!({"type": "start_game"})).await;
+        friend.wait_for("error", |m| m["type"] == "error").await;
+        host.send(json!({"type": "start_game"})).await;
+        host.send(json!({"type": "roll_dice"})).await;
+        let st = friend
+            .wait_for("hasil dadu host", |m| m["state"]["last_dice"].is_array())
+            .await;
+        assert_eq!(st["state"]["last_dice_player"], 0);
+
+        // Koneksi teman putus lalu masuk lagi dengan token yang sama
+        drop(friend);
+        host.wait_for("teman offline", |m| {
+            m["state"]["players"][1]["connected"] == false
+        })
+        .await;
+        let mut friend = Client::connect(addr).await;
+        friend
+            .send(json!({"type": "join_room", "room_code": code, "name": "x", "token": fj["token"]}))
+            .await;
+        let again = friend.wait_for("joined", |m| m["type"] == "joined").await;
+        assert_eq!(again["player_id"], 1);
+
+        friend.send(json!({"type": "leave_room"})).await;
+        host.wait_for("kursi diambil bot", |m| {
+            m["state"]["players"][1]["is_bot"] == true
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn stale_session_is_told_to_go_back_to_the_landing_page() {
+        let addr = spawn_server().await;
+        let mut c = Client::connect(addr).await;
+        c.send(json!({"type": "join_room", "room_code": "ZZZZZ", "name": "x", "token": "lama"}))
+            .await;
+        c.wait_for("removed", |m| m["type"] == "removed").await;
+    }
 }

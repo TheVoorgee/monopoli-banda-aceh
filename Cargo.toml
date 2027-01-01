@@ -14,3 +14,14 @@ uuid = { version = "1", features = ["v4"] }
 futures-util = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+
+[lints.clippy]
+# `if` bertingkat sengaja dibiarkan: versi gabungannya (let-chains) butuh Rust 1.88+
+collapsible_if = "allow"
+# Loop `for tid in 0..BOARD_SIZE` mengindeks beberapa tabel sekaligus
+needless_range_loop = "allow"
+# `ServerMsg` langsung diserialisasi, tidak pernah disimpan dalam jumlah banyak
+large_enum_variant = "allow"

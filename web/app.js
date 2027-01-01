@@ -1,5 +1,9 @@
 (() => {
   const STORAGE_KEY = "monopoli_banda_aceh_session_v1";
+  // Penanda per-tab: refresh langsung masuk lagi, tapi tab baru tidak merebut kursi tab lama.
+  const TAB_KEY = "monopoli_banda_aceh_tab_token";
+  const PAGE_TITLE = document.title;
+  const AUTO_CLOSE_POPUP_MS = 4500;
 
   const GROUP_COLORS = {
     brown: "#7c4a2d",
@@ -96,7 +100,8 @@
     chat: [],
     serverInfo: null,
     capacity: 4,
-    camera3D: true,
+    // Di layar HP papan datar jauh lebih terbaca; 3D tetap bisa dinyalakan dari toolbar
+    camera3D: !window.matchMedia("(max-width: 700px)").matches,
     cam: { rotX: 28, rotZ: -7, zoom: 0.96, panX: 0, panY: 0 },
     soundOn: true,
     selectedTileId: null,
@@ -367,6 +372,13 @@
     applyCameraTransform();
   }
 
+  const clamp = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
+
+  function setZoom(zoom) {
+    state.cam.zoom = clamp(zoom, 0.65, 2.6);
+    applyCameraTransform();
+  }
+
   let suppressNextTileClick = false;
 
   function setupInteractiveCamera() {
@@ -377,6 +389,13 @@
     let startY = 0;
     let movedDist = 0;
     let baseCam = null;
+    // Cubit dua jari untuk zoom di layar sentuh
+    const touches = new Map();
+    let pinch = null;
+    const touchGap = () => {
+      const [a, b] = [...touches.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
 
     stage.addEventListener("contextmenu", (e) => {
       if (!e.target.closest("input, textarea")) e.preventDefault();
@@ -391,6 +410,13 @@
       ) {
         return;
       }
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) {
+        dragging = false;
+        suppressNextTileClick = true;
+        pinch = { gap: touchGap(), zoom: state.cam.zoom };
+        return;
+      }
       dragging = true;
       panMode = e.button === 2 || e.shiftKey || !state.camera3D;
       startX = e.clientX;
@@ -400,6 +426,11 @@
     });
 
     window.addEventListener("pointermove", (e) => {
+      if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && touches.size === 2) {
+        setZoom((pinch.zoom * touchGap()) / Math.max(1, pinch.gap));
+        return;
+      }
       if (!dragging || !baseCam) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
@@ -409,8 +440,9 @@
         suppressNextTileClick = true;
       }
       if (panMode) {
-        state.cam.panX = Math.max(-280, Math.min(280, baseCam.panX + dx));
-        state.cam.panY = Math.max(-220, Math.min(220, baseCam.panY + dy));
+        const reach = Math.max(1, state.cam.zoom);
+        state.cam.panX = clamp(baseCam.panX + dx, -280 * reach, 280 * reach);
+        state.cam.panY = clamp(baseCam.panY + dy, -220 * reach, 220 * reach);
       } else {
         state.cam.rotZ = Math.max(-45, Math.min(45, baseCam.rotZ - dx * 0.16));
         state.cam.rotX = Math.max(0, Math.min(54, baseCam.rotX - dy * 0.16));
@@ -418,16 +450,21 @@
       applyCameraTransform();
     });
 
-    window.addEventListener("pointerup", () => {
-      if (!dragging) return;
+    const endPointer = (e) => {
+      touches.delete(e.pointerId);
+      const wasPinching = Boolean(pinch);
+      if (touches.size < 2) pinch = null;
+      if (!dragging && !wasPinching) return;
       dragging = false;
       stage.classList.remove("dragging");
-      if (movedDist > 6) {
+      if (movedDist > 6 || wasPinching) {
         setTimeout(() => {
           suppressNextTileClick = false;
         }, 50);
       }
-    });
+    };
+    window.addEventListener("pointerup", endPointer);
+    window.addEventListener("pointercancel", endPointer);
 
     stage.addEventListener(
       "wheel",
@@ -441,8 +478,7 @@
         }
         e.preventDefault();
         const delta = e.deltaY > 0 ? -0.07 : 0.07;
-        state.cam.zoom = Math.max(0.65, Math.min(1.65, +(state.cam.zoom + delta).toFixed(2)));
-        applyCameraTransform();
+        setZoom(+(state.cam.zoom + delta).toFixed(2));
       },
       { passive: false }
     );
@@ -722,12 +758,14 @@
   function saveSession(roomCode, token, name) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ roomCode, token, name }));
+      sessionStorage.setItem(TAB_KEY, token);
     } catch (_) {}
   }
 
   function clearSession() {
     try {
       localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(TAB_KEY);
     } catch (_) {}
   }
 
@@ -812,6 +850,11 @@
       toast(msg.message, true);
       return;
     }
+    if (msg.type === "removed") {
+      exitToLanding();
+      toast(msg.message, true);
+      return;
+    }
     if (msg.type === "joined") {
       state.roomCode = msg.room_code;
       state.playerId = msg.player_id;
@@ -838,8 +881,16 @@
       if (!wasPlaying && isNowPlaying) {
         resetCamera(true);
       }
+      if (wasPlaying && !isNowPlaying) {
+        // "Main Lagi": room yang sama kembali ke lobby, semua nomor urut event mulai dari nol
+        resetGameTracking();
+        closePropertyDrawer();
+        ["tradeModal", "eventModal", "leaderboardModal", "cardChoiceModal"].forEach(closeModal);
+        resetCamera(false);
+      }
       if (!wasFinished && state.game.phase.phase === "finished") {
         playWinSound();
+        openLeaderboardModal();
       }
 
       // Sinkronisasi awal (baru masuk / reconnect room): jangan putar ulang animasi lama!
@@ -937,9 +988,15 @@
     }
   }
 
+  // Alamat yang sedang dipakai pasti bisa dijangkau (LAN, domain, atau tunnel).
+  // IP LAN dari server hanya dipakai kalau halaman dibuka lewat localhost.
+  function shareBaseUrl() {
+    const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    return (isLocal && state.serverInfo?.lan_url) || location.origin;
+  }
+
   function buildInviteUrl() {
-    const base = state.serverInfo?.lan_url || `${location.protocol}//${location.host}`;
-    return `${base}/?room=${encodeURIComponent(state.roomCode || "")}`;
+    return `${shareBaseUrl()}/?room=${encodeURIComponent(state.roomCode || "")}`;
   }
 
   async function copyInvite() {
@@ -1022,9 +1079,10 @@
         if (p.id === g.host_id) tags.push("Host");
         if (p.is_bot) tags.push("Bot AI");
         if (p.id === state.playerId) tags.push("Kamu");
+        if (!p.connected) tags.push("📴 Terputus");
         const removeBtn =
-          isHost && p.is_bot
-            ? `<button class="btn-danger-sm" data-remove-bot="${p.id}">Hapus</button>`
+          isHost && p.id !== state.playerId
+            ? `<button class="btn-danger-sm" data-kick="${p.id}">${p.is_bot ? "Hapus" : "Keluarkan"}</button>`
             : "";
         return `
           <div class="hud-player-card" style="padding:8px 10px">
@@ -1040,11 +1098,25 @@
       })
       .join("");
 
-    document.querySelectorAll("[data-remove-bot]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        sendAction({ type: "remove_bot", bot_id: Number(btn.dataset.removeBot) });
-      });
+    $("lobbyPlayersList").querySelectorAll("[data-kick]").forEach((btn) => {
+      btn.addEventListener("click", () => kickPlayer(Number(btn.dataset.kick)));
     });
+
+    $("roundLimitLabel").textContent = g.round_limit ? `${g.round_limit} Ronde` : "Sampai Bangkrut";
+    document.querySelectorAll("[data-rounds]").forEach((pill) => {
+      pill.classList.toggle("active", (Number(pill.dataset.rounds) || null) === (g.round_limit ?? null));
+      pill.disabled = !isHost;
+    });
+  }
+
+  function kickPlayer(pid) {
+    const p = state.game?.players[pid];
+    if (!p) return;
+    const inLobby = state.game.phase.phase === "lobby";
+    const question = inLobby
+      ? `Keluarkan ${p.name} dari lobby?`
+      : `Keluarkan ${p.name}? Kursinya diteruskan Bot dan dia tidak bisa masuk lagi.`;
+    if (p.is_bot || confirm(question)) sendAction({ type: "kick_player", player_id: pid });
   }
 
   function renderBoard() {
@@ -1238,7 +1310,9 @@
     const isMyTurn = g.current_turn === state.playerId;
 
     $("hudRoomCode").textContent = state.roomCode;
-    $("hudRoundPill").textContent = `Putaran ${g.turn_number}`;
+    $("hudRoundPill").textContent = g.round_limit
+      ? `Ronde ${g.round_number}/${g.round_limit}`
+      : `Ronde ${g.round_number}`;
     $("hudPotAmount").textContent = formatRp(g.bonus_pot);
 
     // Top-center turn pill
@@ -1260,6 +1334,12 @@
           ? "Giliranmu"
           : `Giliran ${cur.name}`;
     $("hudPhaseChip").textContent = phaseLabel;
+    document.title = isMyTurn && ph.phase !== "finished" ? `🔔 Giliranmu! — ${PAGE_TITLE}` : PAGE_TITLE;
+
+    const me = g.players[state.playerId];
+    const canAutopilot = Boolean(me && !me.bankrupt && ph.phase !== "finished");
+    $("btnAutopilot").classList.toggle("hidden", !canAutopilot);
+    $("btnAutopilot").classList.toggle("active", Boolean(me?.autopilot));
     $("hudTurnDot").style.background = isMyTurn ? "#38bdf8" : cur.color;
 
     // Right Floating Players Panel
@@ -1284,6 +1364,8 @@
         if (p.mati_lampu_turns > 0) badges.push("🔌 Mati Lampu");
         if (p.skip_turns > 0) badges.push(`⏭️ Skip×${p.skip_turns}`);
         if (p.is_bot) badges.push("Bot");
+        if (!p.connected) badges.push("📴 Terputus");
+        if (p.autopilot) badges.push("🤖 Otomatis");
         if (p.bankrupt) badges.push("BANGKRUT");
 
         const chips = ownedTiles.length
@@ -1302,6 +1384,17 @@
             ? `<button class="hud-p-trade-icon" data-quick-trade="${p.id}" title="Tawar Trade ke ${esc(p.name)}">⇄</button>`
             : "";
 
+        const canModerate =
+          state.playerId === g.host_id &&
+          p.id !== state.playerId &&
+          !p.is_bot &&
+          !p.bankrupt &&
+          ph.phase !== "finished";
+        const hostBtns = canModerate
+          ? `<span class="hud-p-host-btns">${p.autopilot ? "" : `<button class="hud-p-trade-icon" data-afk="${p.id}" title="Pemain AFK: jalankan gilirannya otomatis">🤖</button>`}
+             <button class="hud-p-trade-icon" data-kick="${p.id}" title="Keluarkan ${esc(p.name)}">✕</button></span>`
+          : "";
+
         return `
           <div class="${cls.join(" ")}" data-player-card-id="${p.id}">
             <div class="hud-p-top">
@@ -1319,7 +1412,10 @@
               </div>
               ${tradeBtn}
             </div>
-            ${badges.length ? `<div class="muted-xs">${badges.join(" • ")}</div>` : ""}
+            <div class="hud-p-foot">
+              <span class="muted-xs">${badges.join(" • ")}</span>
+              ${hostBtns}
+            </div>
             ${chips}
           </div>`;
       })
@@ -1330,6 +1426,15 @@
     });
     document.querySelectorAll("[data-quick-trade]").forEach((btn) => {
       btn.addEventListener("click", () => openTradeModal(Number(btn.dataset.quickTrade)));
+    });
+
+    $("playersList").querySelectorAll("[data-kick]").forEach((btn) => {
+      btn.addEventListener("click", () => kickPlayer(Number(btn.dataset.kick)));
+    });
+    $("playersList").querySelectorAll("[data-afk]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        sendAction({ type: "set_autopilot", player_id: Number(btn.dataset.afk), enabled: true })
+      );
     });
 
     // Pending trades
@@ -1466,14 +1571,25 @@
     const isMyTurn = g.current_turn === state.playerId;
     const left = $("actionDockLeft");
     const right = $("actionDockRight");
+    // Dock digambar ulang setiap ada update (misal chat masuk); jangan hapus tawaran yang sedang diketik
+    const oldBid = $("bidInput");
+    const typedBid = oldBid && document.activeElement === oldBid ? oldBid.value : null;
     left.innerHTML = "";
     right.innerHTML = "";
 
     const ph = g.phase;
     if (ph.phase === "finished") {
       const w = g.players[ph.winner_id];
-      left.innerHTML = `<div><strong>🏆 ${esc(w.name)} Memenangkan Monopoli Banda Aceh!</strong><div class="muted-xs">Semua pemain lain telah bangkrut.</div></div>`;
-      addDockBtn(right, "Main Baru", "dock-btn-gold", "", leaveRoom);
+      const isHost = state.playerId === g.host_id;
+      const why =
+        ph.reason === "round_limit"
+          ? `Batas ${g.round_limit} ronde tercapai. Kekayaan bersih ${formatRp(calcNetWorth(g, w))}.`
+          : "Semua pemain lain telah bangkrut.";
+      left.innerHTML = `<div><strong>🏆 ${esc(w.name)} Memenangkan Monopoli Banda Aceh!</strong><div class="muted-xs">${why}${isHost ? "" : " Nunggu host buat main lagi..."}</div></div>`;
+      addDockBtn(right, "Keluar", "dock-btn-dark", "", leaveRoom);
+      if (isHost) {
+        addDockBtn(right, "🔁 Main Lagi", "dock-btn-gold", "", () => sendAction({ type: "rematch" }));
+      }
       return;
     }
 
@@ -1624,6 +1740,11 @@
         wrap.appendChild(inp);
         wrap.appendChild(suf);
         right.appendChild(wrap);
+
+        if (typedBid !== null) {
+          inp.value = typedBid;
+          inp.focus();
+        }
 
         addDockBtn(
           right,
@@ -2008,7 +2129,14 @@
   }
 
   // ---------- Animated 3D Flip Card / Sabang / Bonus Popup ----------
+  let popupTimer = null;
+
   function showEventPopup(popup) {
+    // Popup milik pemain lain menutup sendiri supaya tidak perlu diklik di setiap giliran orang
+    clearTimeout(popupTimer);
+    if (popup.player_id !== state.playerId) {
+      popupTimer = setTimeout(() => closeModal("eventModal"), AUTO_CLOSE_POPUP_MS);
+    }
     const card = $("eventModalCard");
     card.className = "event-flip-card";
     const player = state.game?.players[popup.player_id];
@@ -2092,27 +2220,43 @@
     $(id).classList.add("hidden");
   }
 
-  function leaveRoom() {
-    clearSession();
+  function resetGameTracking() {
     cancelAllPawnAnims();
     if (diceAnimFrame) {
       cancelAnimationFrame(diceAnimFrame);
       diceAnimFrame = null;
-      state.diceAnimating = false;
     }
-    state.roomCode = null;
-    state.playerId = null;
-    state.token = null;
-    state.game = null;
-    state.chat = [];
+    state.diceAnimating = false;
     state.displayedPos = {};
     state.prevCash = {};
     state.pendingCashFloats = [];
     state.lastPopupSeq = 0;
     state.lastParkingSeq = 0;
     state.lastDiceSeq = 0;
+    state.lastPlacedDiceSeq = -1;
     state.lastMoveSeq = 0;
+    document.title = PAGE_TITLE;
+  }
+
+  // Keluar permanen: kursi dilepas di server, lalu kembali ke halaman awal.
+  function leaveRoom() {
+    if (state.ws?.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "leave_room" }));
+    }
+    exitToLanding();
+  }
+
+  function exitToLanding() {
+    clearSession();
+    resetGameTracking();
+    state.roomCode = null;
+    state.playerId = null;
+    state.token = null;
+    state.game = null;
+    state.chat = [];
+    state.lastChatCount = 0;
     closePropertyDrawer();
+    ["tradeModal", "eventModal", "leaderboardModal", "cardChoiceModal"].forEach(closeModal);
     if (state.ws) {
       state.ws.close();
       state.ws = null;
@@ -2158,6 +2302,17 @@
     });
   }
 
+  function reconnectSaved() {
+    const s = loadSavedSession();
+    if (!s) return;
+    sendAction({
+      type: "join_room",
+      room_code: s.roomCode,
+      name: s.name || "Pemain",
+      token: s.token,
+    });
+  }
+
   // ---------- Init ----------
   function init() {
     preloadOnlineSfx();
@@ -2166,6 +2321,7 @@
     setupInteractiveCamera();
     setupKeyboardShortcuts();
     resetCamera(false);
+    $("btnToggle3D").classList.toggle("active", state.camera3D);
 
     fetch("/api/board")
       .then((r) => r.json())
@@ -2179,9 +2335,9 @@
       .then((r) => r.json())
       .then((info) => {
         state.serverInfo = info;
-        $("lanHintBox").innerHTML = info.lan_url
-          ? `🌐 Mabar LAN 1 Wi-Fi: <strong style="color:#f5d68a">${esc(info.lan_url)}</strong>`
-          : `🌐 Server aktif di ${esc(info.local_url)}`;
+        $("lanHintBox").innerHTML =
+          `🌐 Alamat buat teman: <strong style="color:#f5d68a">${esc(shareBaseUrl())}</strong>`;
+        if (state.game) renderAll();
       })
       .catch(() => {});
 
@@ -2192,11 +2348,22 @@
     const saved = loadSavedSession();
     if (saved?.name) $("inputPlayerName").value = saved.name;
     checkReconnectBanner();
+    let tabToken = null;
+    try {
+      tabToken = sessionStorage.getItem(TAB_KEY);
+    } catch (_) {}
+    if (saved?.token && saved.token === tabToken) reconnectSaved();
 
-    document.querySelectorAll(".cap-pill").forEach((pill) => {
+    document.querySelectorAll("[data-rounds]").forEach((pill) => {
+      pill.addEventListener("click", () =>
+        sendAction({ type: "set_round_limit", rounds: Number(pill.dataset.rounds) || null })
+      );
+    });
+
+    document.querySelectorAll("[data-cap]").forEach((pill) => {
       pill.addEventListener("click", () => {
         state.capacity = Number(pill.dataset.cap);
-        document.querySelectorAll(".cap-pill").forEach((p) => p.classList.remove("active"));
+        document.querySelectorAll("[data-cap]").forEach((p) => p.classList.remove("active"));
         pill.classList.add("active");
         $("capacityLabel").textContent = `${state.capacity} Pemain`;
         $("btnCreateLabel").textContent = `Buat Room (${state.capacity} Pemain)`;
@@ -2219,16 +2386,7 @@
       sendAction({ type: "join_room", room_code: code, name, token: null });
     });
 
-    $("btnReconnect").addEventListener("click", () => {
-      const s = loadSavedSession();
-      if (!s) return;
-      sendAction({
-        type: "join_room",
-        room_code: s.roomCode,
-        name: s.name || "Pemain",
-        token: s.token,
-      });
-    });
+    $("btnReconnect").addEventListener("click", reconnectSaved);
 
     $("btnAddBot").addEventListener("click", () => sendAction({ type: "add_bot", name: null }));
     $("btnStartGame").addEventListener("click", () => sendAction({ type: "start_game" }));
@@ -2236,7 +2394,11 @@
     $("hudRoomPill").addEventListener("click", copyInvite);
 
     const confirmLeave = () => {
-      if (confirm("Keluar dari room saat ini?")) leaveRoom();
+      const running = state.game && !["lobby", "finished"].includes(state.game.phase.phase);
+      const question = running
+        ? "Keluar permanen? Kursimu diteruskan Bot dan kamu tidak bisa masuk lagi.\n\nKalau cuma mau pergi sebentar, pakai tombol 🤖 Otomatis."
+        : "Keluar dari room saat ini?";
+      if (confirm(question)) leaveRoom();
     };
     $("btnLeaveRoom").addEventListener("click", confirmLeave);
     $("btnLeaveLobby").addEventListener("click", confirmLeave);
@@ -2258,6 +2420,13 @@
       $("btnSoundToggle").classList.toggle("active", state.soundOn);
       $("soundIconOn").classList.toggle("hidden", !state.soundOn);
       $("soundIconOff").classList.toggle("hidden", state.soundOn);
+    });
+
+    $("btnAutopilot").addEventListener("click", () => {
+      const me = state.game?.players[state.playerId];
+      if (!me) return;
+      sendAction({ type: "set_autopilot", player_id: me.id, enabled: !me.autopilot });
+      toast(me.autopilot ? "Kamu main sendiri lagi." : "🤖 Giliranmu dijalankan otomatis dulu ya.");
     });
 
     $("btnRules").addEventListener("click", () => $("rulesModal").classList.remove("hidden"));
