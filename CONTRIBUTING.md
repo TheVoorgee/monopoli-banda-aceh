@@ -18,7 +18,7 @@
 |---|---|
 | `src/board.rs` | 40 petak, harga, sewa, konstanta ekonomi |
 | `src/cards.rs` | Kartu Pemutihan & Penghitaman, `CardConfig` untuk balancing |
-| `src/game.rs` | Aturan permainan (murni, tanpa jaringan) |
+| `src/game/` | Aturan permainan murni tanpa jaringan (`mod.rs`, `turn.rs`, `cards.rs`, `economy.rs`, `trade.rs`, `tests.rs`) |
 | `src/story.rs` | Catatan untuk tampilan: momen di tengah papan, kekayaan per ronde, peringkat, gelar |
 | `src/bot.rs` | Keputusan Bot AI & autopilot, simulasi game penuh |
 | `src/room.rs` | Room, token sesi, kick, autopilot, host, pembersihan room |
