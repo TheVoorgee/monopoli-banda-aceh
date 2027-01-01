@@ -1,0 +1,76 @@
+name: Urutan PR
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: write
+
+jobs:
+  check-order:
+    name: Urutan PR
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - name: Cek apakah masih ada PR sebelumnya yang terbuka
+        run: |
+          older=$(gh pr list -R "${GITHUB_REPOSITORY}" \
+            --state open \
+            --base "${BASE_BRANCH}" \
+            --limit 100 \
+            --json number,title,url \
+            --jq "[.[] | select(.number < ${PR_NUMBER})] | sort_by(.number)")
+
+          count=$(echo "${older}" | jq 'length')
+          if [ "${count}" -gt 0 ]; then
+            echo "::error::PR #${PR_NUMBER} tidak boleh di-merge atau ditutup dulu karena masih ada ${count} PR sebelumnya yang masih terbuka di branch '${BASE_BRANCH}':"
+            echo "${older}" | jq -r '.[] | "  - #\(.number): \(.title) (\(.url))"'
+            echo ""
+            echo "Aturan repo: selesaikan (merge atau close) PR bernomor lebih kecil terlebih dahulu agar tidak memicu conflict."
+            exit 1
+          fi
+          echo "OK: Tidak ada PR sebelumnya yang masih terbuka di '${BASE_BRANCH}'. PR #${PR_NUMBER} boleh diproses."
+
+  rerun-next:
+    name: Cek ulang PR berikutnya
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - name: Jalankan ulang pengecekan Urutan PR pada PR terbuka berikutnya
+        run: |
+          next_sha=$(gh pr list -R "${GITHUB_REPOSITORY}" \
+            --state open \
+            --base "${BASE_BRANCH}" \
+            --limit 100 \
+            --json number,headRefOid \
+            --jq 'sort_by(.number) | .[0].headRefOid // empty')
+
+          if [ -z "${next_sha}" ]; then
+            echo "Tidak ada PR terbuka tersisa di '${BASE_BRANCH}'."
+            exit 0
+          fi
+
+          run_id=$(gh run list -R "${GITHUB_REPOSITORY}" \
+            --workflow "pr-order.yml" \
+            --event pull_request \
+            --limit 30 \
+            --json databaseId,headSha \
+            --jq "[.[] | select(.headSha == \"${next_sha}\")][0].databaseId // empty")
+
+          if [ -n "${run_id}" ]; then
+            echo "Menjalankan ulang Urutan PR (run ${run_id}) untuk commit ${next_sha}..."
+            gh run rerun "${run_id}" -R "${GITHUB_REPOSITORY}" || true
+          else
+            echo "Belum ada run Urutan PR sebelumnya untuk ${next_sha}."
+          fi

@@ -1,7 +1,7 @@
 # Panduan Kontribusi
 
 ## Alur kerja
-1. Buat branch dari `main`: `git switch -c feat/nama-fitur`
+1. Buat branch dari `main` terbaru: `git pull --ff-only origin main && git switch -c feat/nama-fitur`
 2. Sebelum push, jalankan pemeriksaan yang sama dengan CI:
    ```bash
    cargo clippy --all-targets -- -D warnings
@@ -9,6 +9,7 @@
    for f in web/*.js; do node --check "$f"; done
    ```
 3. Buka Pull Request ke `main` dan tunggu CI hijau. Yang masuk ke `main` otomatis terpasang di server, lihat [docs/DEPLOY.md](docs/DEPLOY.md#perbarui-otomatis-dari-github).
+4. **Ikuti urutan nomor PR**: jangan me-merge atau menutup PR jika masih ada PR bernomor lebih kecil yang berstatus `OPEN` pada branch tujuan yang sama (contoh: bila PR #9 masih terbuka, PR #10 wajib menunggu PR #9 selesai). Aturan ini dijaga otomatis oleh check **`Urutan PR`** (`.github/workflows/pr-order.yml`) dan dirangkum untuk semua AI di [AGENTS.md](AGENTS.md) dan [CLAUDE.md](CLAUDE.md).
 
 `cargo fmt` belum dijadikan syarat CI karena kode lama belum diformat. Jangan format ulang file yang tidak kamu ubah supaya diff tetap mudah dibaca.
 
