@@ -254,6 +254,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         active_room = None;
                         continue;
                     };
+                    let is_chat = matches!(action, ClientMsg::Chat { .. });
                     let res = match action {
                         ClientMsg::AddBot { name } => {
                             if pid != r.game.host_id {
@@ -274,11 +275,13 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             }
                         }
                         ClientMsg::KickPlayer { player_id } => r.kick(pid, player_id),
-                        ClientMsg::SetRoundLimit { rounds } => r.game.set_round_limit(pid, rounds),
                         ClientMsg::SetAutopilot { player_id, enabled } => {
                             r.set_autopilot(pid, player_id, enabled)
                         }
-                        ClientMsg::StartGame => r.game.start_game(pid),
+                        ClientMsg::StartGame {
+                            rounds,
+                            turn_seconds,
+                        } => r.start(pid, rounds, turn_seconds),
                         ClientMsg::Rematch => r.rematch(pid),
                         ClientMsg::RollDice => r.game.roll_dice(pid).map(|_| ()),
                         ClientMsg::PayJailBail => r.game.pay_jail_bail(pid),
@@ -335,6 +338,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         | ClientMsg::LeaveRoom => unreachable!(),
                     };
                     if res.is_ok() {
+                        if !is_chat {
+                            r.note_action(pid);
+                        }
                         r.broadcast_state();
                     }
                     res

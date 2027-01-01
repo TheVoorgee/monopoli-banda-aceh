@@ -2,6 +2,7 @@
    Papan cetak krem dan zamrud di atas meja kayu. Warna kuat hanya milik papan dan kartu;
    panel memakai satu netral hangat, dan emas hanya untuk aksi utama serta penanda giliran. */
 :root {
+  color-scheme: dark;
   /* Panel */
   --surface-0: #151110;
   --surface-1: #1d1816;
@@ -129,7 +130,7 @@ input::placeholder { color: var(--text-3); }
 input:focus { border-color: var(--gold); }
 input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { appearance: none; margin: 0; }
-input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--gold); flex: none; }
+input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-color: var(--gold); flex: none; }
 
 .segmented { display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-m); background: var(--surface-0); }
 .seg {
@@ -520,6 +521,8 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--gold); f
 .live-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .my-turn .turn-head { color: var(--text); }
 .phase-chip { margin-left: auto; color: var(--text-3); }
+.turn-clock { min-width: 32px; font-weight: 600; text-align: right; color: var(--text); }
+.turn-clock.low { color: var(--bad); }
 .action-dock-left { flex: 1; min-width: 0; }
 .dock-title { font: 500 20px/24px var(--display); overflow-wrap: anywhere; }
 .dock-detail { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--text-2); }
@@ -597,7 +600,7 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--gold); f
 
 /* ---------- Pemberitahuan ---------- */
 .toast-area, .cash-delta-area { position: fixed; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
-.toast-area { top: 72px; z-index: 60; }
+.toast-area { top: 72px; z-index: 60; width: max-content; max-width: calc(100vw - 32px); }
 .cash-delta-area { top: 46%; z-index: 20; }
 .mode-playing .toast-area, .mode-playing .cash-delta-area { left: calc((100vw - var(--side)) / 2); }
 .mode-playing .toast-area { top: calc(var(--bar) + 20dvh); }
@@ -638,6 +641,21 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 .cash-k-wrap span { position: absolute; right: 12px; top: 10px; color: var(--text-3); }
 .jail-card-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--text-2); }
 .mini-num { width: 56px; text-align: center; }
+
+.mode-option { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border-radius: var(--radius-s); cursor: pointer; transition: background-color 0.15s var(--ease); }
+.mode-option:hover { background: var(--surface-2); }
+.mode-option:has(:checked) { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--gold); }
+.mode-option + .mode-option { margin-top: 8px; }
+.mode-option input { margin-top: 2px; }
+.mode-option > span > span { display: block; margin-top: 4px; }
+.mode-rounds { margin-top: 8px; }
+#startForm:has([value="bankrupt"]:checked) .mode-rounds { display: none; }
+#startForm fieldset { margin-top: 24px; border: 0; }
+#startForm legend { margin-bottom: 8px; }
+#startForm .seg { display: grid; place-items: center; cursor: pointer; }
+#startForm .seg input { position: absolute; opacity: 0; pointer-events: none; }
+#startForm .seg:has(:checked) { background: var(--surface-3); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+#startForm .seg:has(:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 .choice-header { display: flex; align-items: center; gap: 12px; }
 .choice-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-s); }
@@ -690,8 +708,8 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
 @media (max-width: 760px) {
   body { overflow: auto; }
   .shell.mode-setup { display: block; height: auto; }
-  .left-panel { padding: 24px 16px; border-right: 0; }
-  .lobby-cta { bottom: 0; margin: 0 -16px -24px; padding: 16px; z-index: 3; }
+  .left-panel { padding: 24px 16px; border-right: 0; overflow: visible; }
+  .lobby-cta { position: static; margin: 0; padding: 0; }
   .mode-setup .table-stage { height: 110vw; touch-action: pan-y; }
   .mode-setup .board-viewport { width: 92vw; }
   .mode-setup .stage-hint, .mode-setup .hud-top-bar, .table-glass { display: none; }

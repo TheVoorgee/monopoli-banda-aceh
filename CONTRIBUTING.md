@@ -33,4 +33,5 @@
 ## Yang perlu dijaga
 - Semua aturan divalidasi di server. Klien hanya menampilkan state.
 - ID pemain adalah indeks dan **bergeser** saat ada yang keluar dari lobby. Di luar `GameState`, kenali pemain lewat token.
+- Waktu giliran ada di `src/room.rs`, bukan di `GameState`, supaya simulasi tetap cepat dan bisa diulang. Fase baru yang menunggu pemain harus ditambahkan ke `GameState::waiting_on`.
 - `step_bot` harus selalu menghasilkan langkah yang sah. Kalau ia mengembalikan `false` saat giliran bot, permainan macet. Test simulasi di `src/bot.rs` menjaga hal ini, jadi tambahkan fase atau aturan baru ke sana.

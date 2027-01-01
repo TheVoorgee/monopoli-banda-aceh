@@ -31,6 +31,17 @@ pub enum ColorGroup {
 }
 
 impl ColorGroup {
+    pub const ALL: [ColorGroup; 8] = [
+        ColorGroup::Brown,
+        ColorGroup::LightBlue,
+        ColorGroup::Pink,
+        ColorGroup::Orange,
+        ColorGroup::Red,
+        ColorGroup::Yellow,
+        ColorGroup::Green,
+        ColorGroup::DarkBlue,
+    ];
+
     pub fn tiles(&self) -> &'static [usize] {
         match self {
             ColorGroup::Brown => &[1, 3],

@@ -15,6 +15,9 @@ const DISCONNECT_GRACE: Duration = Duration::from_secs(45);
 /// Room tanpa satu pun pemain terhubung dihapus dari memori setelah selama ini.
 const EMPTY_ROOM_TTL: Duration = Duration::from_secs(60 * 60);
 const ROOM_TICK: Duration = Duration::from_millis(1900);
+const TURN_SECONDS: std::ops::RangeInclusive<u32> = 20..=600;
+/// Setelah waktunya habis sebanyak ini berturut-turut, pemain dianggap pergi.
+const TIMEOUTS_BEFORE_AUTOPILOT: u8 = 2;
 const MAX_ROOMS: usize = 500;
 
 const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -46,14 +49,16 @@ pub enum ClientMsg {
         player_id: usize,
     },
     LeaveRoom,
-    SetRoundLimit {
-        rounds: Option<u32>,
-    },
     SetAutopilot {
         player_id: usize,
         enabled: bool,
     },
-    StartGame,
+    StartGame {
+        /// `None` = main sampai semua lawan bangkrut
+        rounds: Option<u32>,
+        /// `None` = tanpa batas waktu
+        turn_seconds: Option<u32>,
+    },
     Rematch,
     RollDice,
     PayJailBail,
@@ -115,6 +120,9 @@ pub enum ServerMsg {
         room_code: String,
         state: GameState,
         chat: Vec<ChatMessage>,
+        /// Sisa waktu untuk keputusan yang sedang ditunggu. Dikirim sebagai durasi karena jam
+        /// tiap perangkat bisa berbeda.
+        turn_ms_left: Option<u64>,
     },
     /// Klien sudah bukan anggota room lagi (dikeluarkan host atau room-nya sudah tidak ada).
     Removed {
@@ -127,6 +135,15 @@ pub enum ServerMsg {
 
 pub type ClientTx = mpsc::UnboundedSender<String>;
 
+/// Hitungan mundur untuk satu keputusan satu pemain.
+struct TurnTimer {
+    decision: Decision,
+    ends_at: Instant,
+}
+
+/// Berubah setiap kali keputusan yang ditunggu berganti: pemain, giliran, kocokan, fase, tawaran.
+type Decision = (usize, u32, u64, std::mem::Discriminant<TurnPhase>, i64);
+
 pub struct Room {
     pub code: String,
     pub game: GameState,
@@ -136,6 +153,10 @@ pub struct Room {
     next_chat_id: u64,
     disconnected_at: HashMap<usize, Instant>,
     empty_since: Option<Instant>,
+    turn_limit: Option<Duration>,
+    timer: Option<TurnTimer>,
+    /// Berapa kali berturut-turut pemain kehabisan waktu
+    timeouts: HashMap<usize, u8>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -161,6 +182,9 @@ impl Room {
             next_chat_id: 1,
             disconnected_at: HashMap::new(),
             empty_since: None,
+            turn_limit: None,
+            timer: None,
+            timeouts: HashMap::new(),
         };
         (room, token)
     }
@@ -305,6 +329,92 @@ impl Room {
         Ok(())
     }
 
+    pub fn start(
+        &mut self,
+        requester_id: usize,
+        rounds: Option<u32>,
+        turn_seconds: Option<u32>,
+    ) -> Result<(), String> {
+        if turn_seconds.is_some_and(|s| !TURN_SECONDS.contains(&s)) {
+            return Err(format!(
+                "Waktu per giliran harus antara {} dan {} detik.",
+                TURN_SECONDS.start(),
+                TURN_SECONDS.end()
+            ));
+        }
+        self.game.set_round_limit(requester_id, rounds)?;
+        self.game.start_game(requester_id)?;
+        self.turn_limit = turn_seconds.map(|s| Duration::from_secs(s.into()));
+        self.timeouts.clear();
+        Ok(())
+    }
+
+    fn decision(&self) -> Option<Decision> {
+        let pid = self.game.waiting_on()?;
+        if self.game.players[pid].is_automated() {
+            return None;
+        }
+        let bid = match &self.game.phase {
+            TurnPhase::Auction(a) => a.current_bid,
+            _ => 0,
+        };
+        Some((
+            pid,
+            self.game.turn_number,
+            self.game.dice_seq,
+            std::mem::discriminant(&self.game.phase),
+            bid,
+        ))
+    }
+
+    /// Memulai hitungan baru kalau keputusan yang ditunggu sudah berganti.
+    fn sync_timer(&mut self, now: Instant) {
+        let (Some(limit), Some(decision)) = (self.turn_limit, self.decision()) else {
+            self.timer = None;
+            return;
+        };
+        if self.timer.as_ref().is_none_or(|t| t.decision != decision) {
+            self.timer = Some(TurnTimer {
+                decision,
+                ends_at: now + limit,
+            });
+        }
+    }
+
+    /// Pemain yang sedang ditunggu masih aktif (misal menjual rumah untuk bayar utang),
+    /// jadi waktunya dihitung dari awal lagi.
+    pub fn note_action(&mut self, player_id: usize) {
+        self.timeouts.remove(&player_id);
+        if self.timer.as_ref().is_some_and(|t| t.decision.0 == player_id) {
+            self.timer = None;
+        }
+    }
+
+    /// Menjalankan 1 langkah untuk pemain yang kehabisan waktu.
+    fn step_if_timed_out(&mut self, now: Instant) -> bool {
+        self.sync_timer(now);
+        let Some(pid) = self
+            .timer
+            .as_ref()
+            .filter(|t| now >= t.ends_at)
+            .map(|t| t.decision.0)
+        else {
+            return false;
+        };
+        let strikes = self.timeouts.entry(pid).or_insert(0);
+        *strikes += 1;
+        if *strikes >= TIMEOUTS_BEFORE_AUTOPILOT {
+            self.timeouts.remove(&pid);
+            return self.set_autopilot(pid, pid, true).is_ok();
+        }
+        let name = self.game.players[pid].name.clone();
+        self.game.push_log(
+            "info",
+            format!("Waktu {name} habis, langkah ini dijalankan otomatis."),
+        );
+        bot::step_timed_out(&mut self.game, pid)
+    }
+
     pub fn rematch(&mut self, requester_id: usize) -> Result<(), String> {
         if requester_id != self.game.host_id {
             return Err("Hanya host yang dapat memulai main lagi.".into());
@@ -335,6 +445,7 @@ impl Room {
     pub fn tick(&mut self, now: Instant) -> TickOutcome {
         if self.clients.is_empty() {
             // Permainan dijeda selama tidak ada yang menonton, jadi bot tidak menghabiskan game sendirian.
+            self.timer = None;
             let since = *self.empty_since.get_or_insert(now);
             return if now.duration_since(since) >= EMPTY_ROOM_TTL {
                 TickOutcome::Expired
@@ -369,7 +480,7 @@ impl Room {
             self.migrate_host_if_gone();
             changed = true;
         }
-        if bot::step_bot(&mut self.game) || changed {
+        if self.step_if_timed_out(now) || bot::step_bot(&mut self.game) || changed {
             TickOutcome::Changed
         } else {
             TickOutcome::Idle
@@ -410,11 +521,17 @@ impl Room {
         }
     }
 
-    pub fn broadcast_state(&self) {
+    pub fn broadcast_state(&mut self) {
+        let now = Instant::now();
+        self.sync_timer(now);
         let payload = ServerMsg::State {
             room_code: self.code.clone(),
             state: self.game.clone(),
             chat: self.chat.clone(),
+            turn_ms_left: self
+                .timer
+                .as_ref()
+                .map(|t| t.ends_at.saturating_duration_since(now).as_millis() as u64),
         };
         if let Ok(json) = serde_json::to_string(&payload) {
             for (_, tx) in self.clients.values() {
@@ -679,5 +796,68 @@ mod tests {
         // Yang tetap tidak kembali akhirnya dikeluarkan dari lobby
         room.tick(after_grace());
         assert_eq!(room.game.players.len(), 2);
+    }
+    fn playing_with_timer() -> (Room, Vec<Seat>) {
+        let (mut room, seats) = room_with(1);
+        room.start(0, None, Some(60)).unwrap();
+        (room, seats)
+    }
+
+    #[test]
+    fn slow_player_gets_one_automatic_step_then_autopilot() {
+        let (mut room, _seats) = playing_with_timer();
+        let start = Instant::now();
+        assert_eq!(room.tick(start), TickOutcome::Idle);
+        assert_eq!(room.tick(start + Duration::from_secs(59)), TickOutcome::Idle);
+        assert!(room.game.last_dice.is_none());
+
+        assert_eq!(room.tick(start + Duration::from_secs(60)), TickOutcome::Changed);
+        assert!(room.game.last_dice.is_some(), "dadu dikocok otomatis");
+        assert!(!room.game.players[0].autopilot);
+
+        // Keputusan berikutnya milik pemain yang sama juga dibiarkan habis.
+        room.game.current_turn = 0;
+        room.game.phase = TurnPhase::AwaitingEndTurn;
+        let later = start + Duration::from_secs(70);
+        room.tick(later);
+        room.tick(later + Duration::from_secs(60));
+        assert!(room.game.players[0].autopilot);
+    }
+
+    #[test]
+    fn acting_restarts_the_clock_and_clears_earlier_timeouts() {
+        let (mut room, _seats) = playing_with_timer();
+        let start = Instant::now();
+        room.tick(start);
+        room.timeouts.insert(0, 1);
+        room.note_action(0);
+        assert!(room.timeouts.is_empty());
+        room.tick(start + Duration::from_secs(50));
+        assert_eq!(room.tick(start + Duration::from_secs(100)), TickOutcome::Idle);
+        assert!(room.game.last_dice.is_none());
+    }
+
+    #[test]
+    fn clock_stops_while_nobody_is_watching() {
+        let (mut room, seats) = playing_with_timer();
+        let start = Instant::now();
+        room.tick(start);
+        for (pid, seat) in seats.iter().enumerate() {
+            room.detach_client(pid, seat.conn);
+        }
+        room.tick(start + Duration::from_secs(40));
+        assert!(room.timer.is_none());
+    }
+
+    #[test]
+    fn start_rejects_bad_options_without_starting() {
+        let (mut room, _seats) = room_with(1);
+        assert!(room.start(0, None, Some(1)).is_err());
+        assert!(room.start(0, Some(1), None).is_err());
+        assert!(room.start(1, None, None).is_err());
+        assert!(matches!(room.game.phase, TurnPhase::Lobby));
+        room.start(0, None, None).unwrap();
+        room.sync_timer(Instant::now());
+        assert!(room.timer.is_none(), "tanpa batas waktu tidak ada hitungan");
     }
 }
