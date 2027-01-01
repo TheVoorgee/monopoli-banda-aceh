@@ -57,7 +57,8 @@ Alamatnya hilang saat perintah dihentikan. Untuk alamat tetap, pakai dashboard s
 ## Perbarui otomatis dari GitHub
 Setiap merge ke `main` yang lolos CI diterbitkan ke `ghcr.io/thevoorgee/monopoli-banda-aceh`. VM mengecek setiap 5 menit dan memasangnya sendiri:
 
-- Update ditunda selama masih ada room yang belum selesai. Lobby yang ditinggal kosong otomatis dihapus setelah 3 menit, sedangkan room yang sedang bermain dihapus setelah 60 menit.
+- Update ditunda selama masih ada room yang sedang dimainkan. Room berhenti menahan update setelah ditinggal semua pemain 10 menit, atau setelah 30 menit tidak ada pemain yang menekan apa pun walaupun tabnya terbuka. Kalau update datang setelah itu, permainannya hilang. Halaman depan menampilkan siapa yang sedang bermain, tanpa kode room.
+- Lobby yang ditinggal kosong otomatis dihapus setelah 3 menit, sedangkan room yang sedang bermain dihapus setelah 60 menit.
 - Kalau versi baru gagal menyala, versi sebelumnya dijalankan lagi.
 
 Pasang sekali di VM, dari folder repo:

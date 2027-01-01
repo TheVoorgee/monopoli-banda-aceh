@@ -16,6 +16,13 @@ const DISCONNECT_GRACE: Duration = Duration::from_secs(45);
 const EMPTY_LOBBY_TTL: Duration = Duration::from_secs(3 * 60);
 /// Room yang sedang bermain tanpa satu pun pemain terhubung dihapus setelah selama ini.
 const EMPTY_ROOM_TTL: Duration = Duration::from_secs(60 * 60);
+/// Permainan yang ditinggal semua pemain berhenti menahan update setelah selama ini,
+/// walaupun room-nya sendiri masih disimpan sampai `EMPTY_ROOM_TTL`.
+const AWAY_HOLD: Duration = Duration::from_secs(10 * 60);
+/// Sama, untuk tab yang masih terbuka tetapi tidak ada yang menekan apa pun.
+const IDLE_HOLD: Duration = Duration::from_secs(30 * 60);
+/// Room yang ditampilkan di halaman depan.
+const MAX_GLIMPSES: usize = 3;
 const ROOM_TICK: Duration = Duration::from_millis(1900);
 const TURN_SECONDS: std::ops::RangeInclusive<u32> = 20..=600;
 /// Setelah waktunya habis sebanyak ini berturut-turut, pemain dianggap pergi.
@@ -155,6 +162,18 @@ pub enum ServerMsg {
     },
 }
 
+/// Yang boleh dilihat siapa saja di halaman depan. Kode room sengaja tidak ikut,
+/// supaya orang tidak bisa masuk tanpa diajak.
+#[derive(Debug, Clone, Serialize)]
+pub struct RoomGlimpse {
+    pub names: Vec<String>,
+    pub in_lobby: bool,
+    pub round_number: u32,
+    pub online_count: usize,
+    /// Sejak terakhir ada pemain yang menekan sesuatu
+    pub idle_secs: u64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct AdminPlayerSummary {
     pub id: usize,
@@ -205,6 +224,8 @@ pub struct Room {
     next_chat_id: u64,
     disconnected_at: HashMap<usize, Instant>,
     empty_since: Option<Instant>,
+    /// Terakhir kali manusia masuk atau menekan sesuatu. Langkah bot dan autopilot tidak dihitung.
+    last_played: Instant,
     turn_limit: Option<Duration>,
     timer: Option<TurnTimer>,
     /// Berapa kali berturut-turut pemain kehabisan waktu
@@ -235,6 +256,7 @@ impl Room {
             next_chat_id: 1,
             disconnected_at: HashMap::new(),
             empty_since: None,
+            last_played: Instant::now(),
             turn_limit: None,
             timer: None,
             timeouts: HashMap::new(),
@@ -247,6 +269,7 @@ impl Room {
         self.clients.insert(player_id, (conn_id, tx));
         self.disconnected_at.remove(&player_id);
         self.empty_since = None;
+        self.mark_played(Instant::now());
         if let Some(p) = self.game.players.get_mut(player_id) {
             p.connected = true;
             p.autopilot = false;
@@ -410,8 +433,36 @@ impl Room {
             .push_log("info", format!("Pengumuman Admin: {clean}"));
     }
 
-    pub fn blocks_update(&self) -> bool {
-        !matches!(self.game.phase, TurnPhase::Finished { .. })
+    pub fn mark_played(&mut self, now: Instant) {
+        self.last_played = now;
+    }
+
+    /// Apakah update sebaiknya menunggu room ini: permainannya belum selesai dan masih ada yang main.
+    pub fn blocks_update(&self, now: Instant) -> bool {
+        let away = self
+            .empty_since
+            .is_some_and(|since| now.duration_since(since) >= AWAY_HOLD);
+        let idle = now.duration_since(self.last_played) >= IDLE_HOLD;
+        !matches!(self.game.phase, TurnPhase::Finished { .. }) && !away && !idle
+    }
+
+    /// `None` kalau tidak ada yang perlu diketahui orang lain: sudah selesai atau tanpa manusia.
+    fn glimpse(&self, now: Instant) -> Option<RoomGlimpse> {
+        let names: Vec<String> = self
+            .game
+            .players
+            .iter()
+            .filter(|p| !p.is_bot)
+            .map(|p| p.name.clone())
+            .collect();
+        let finished = matches!(self.game.phase, TurnPhase::Finished { .. });
+        (!finished && !names.is_empty()).then(|| RoomGlimpse {
+            names,
+            in_lobby: matches!(self.game.phase, TurnPhase::Lobby),
+            round_number: self.game.round_number,
+            online_count: self.clients.len(),
+            idle_secs: now.duration_since(self.last_played).as_secs(),
+        })
     }
 
     pub fn admin_summary(&self, now: Instant) -> AdminRoomSummary {
@@ -462,7 +513,7 @@ impl Room {
             empty_for_secs: self
                 .empty_since
                 .map(|since| now.duration_since(since).as_secs()),
-            blocks_update: self.blocks_update(),
+            blocks_update: self.blocks_update(now),
             players,
         }
     }
@@ -838,14 +889,29 @@ impl RoomManager {
         Ok((normalized, pid, token, arc_room.clone()))
     }
 
-    /// Room yang hilang kalau server dihentikan sekarang. Yang sudah ada pemenangnya tidak dihitung.
+    /// Banyaknya room yang sedang dimainkan, jadi update harus menunggu.
     pub async fn active_rooms(&self) -> usize {
+        let now = Instant::now();
         let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
         let mut active = 0;
         for room in rooms {
-            active += usize::from(room.lock().await.blocks_update());
+            active += usize::from(room.lock().await.blocks_update(now));
         }
         active
+    }
+
+    /// Room untuk halaman depan, yang paling baru dimainkan lebih dulu, dan sisanya yang tidak muat.
+    pub async fn glimpses(&self) -> (Vec<RoomGlimpse>, usize) {
+        let now = Instant::now();
+        let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
+        let mut list = Vec::new();
+        for room in rooms {
+            list.extend(room.lock().await.glimpse(now));
+        }
+        list.sort_by_key(|g| g.idle_secs);
+        let hidden = list.len().saturating_sub(MAX_GLIMPSES);
+        list.truncate(MAX_GLIMPSES);
+        (list, hidden)
     }
 
     pub async fn online_players(&self) -> usize {
@@ -1029,6 +1095,54 @@ mod tests {
             reason: crate::game::FinishReason::LastStanding,
         };
         assert_eq!(manager.active_rooms().await, 0, "sudah ada pemenang");
+    }
+
+    #[test]
+    fn abandoned_game_stops_holding_updates_but_keeps_its_room() {
+        let (mut room, seats) = room_with(1);
+        room.game.start_game(0).unwrap();
+        for (pid, s) in seats.iter().enumerate() {
+            room.detach_client(pid, s.conn);
+        }
+        let left = Instant::now();
+        room.tick(left);
+        assert!(room.blocks_update(left + AWAY_HOLD - Duration::from_secs(1)));
+        assert!(!room.blocks_update(left + AWAY_HOLD));
+        assert_eq!(room.tick(left + AWAY_HOLD), TickOutcome::Idle, "masih bisa dilanjutkan");
+    }
+
+    #[test]
+    fn forgotten_open_tab_stops_holding_updates_until_someone_plays() {
+        let (mut room, _seats) = room_with(1);
+        room.game.start_game(0).unwrap();
+        let start = Instant::now();
+        room.mark_played(start);
+        assert!(room.blocks_update(start + IDLE_HOLD - Duration::from_secs(1)));
+        assert!(!room.blocks_update(start + IDLE_HOLD));
+        room.mark_played(start + IDLE_HOLD);
+        assert!(room.blocks_update(start + IDLE_HOLD));
+    }
+
+    #[tokio::test]
+    async fn landing_page_sees_who_is_playing_but_never_the_room_code() {
+        let manager = RoomManager::default();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (code, _, token, room) = manager
+            .create_room("Rafi".into(), 3, Uuid::new_v4(), tx)
+            .await
+            .unwrap();
+        {
+            let mut r = room.lock().await;
+            r.game.add_player("Cut AI".into(), true).unwrap();
+            r.game.start_game(0).unwrap();
+        }
+
+        let (list, hidden) = manager.glimpses().await;
+        assert_eq!((list.len(), hidden), (1, 0));
+        assert_eq!(list[0].names, ["Rafi"], "bot tidak disebut");
+        assert!(!list[0].in_lobby);
+        let json = serde_json::to_string(&list).unwrap();
+        assert!(!json.contains(&code) && !json.contains(&token));
     }
 
     /// Room dengan host + `guests` teman yang semuanya terhubung.

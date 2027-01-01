@@ -225,6 +225,15 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .maintenance-card { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--radius-m); background: rgba(219, 169, 69, 0.12); border: 1px solid rgba(219, 169, 69, 0.35); color: var(--gold); }
 .maintenance-card .reconnect-title { color: var(--text); }
 .reconnect-title { font-weight: 600; }
+.live-rooms { display: flex; flex-direction: column; gap: 8px; }
+.live-rooms ul { list-style: none; }
+.live-room { position: relative; padding: 8px 0 8px 20px; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; }
+.live-room::before { content: ""; position: absolute; left: 2px; top: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.live-room.active::before { background: var(--gold); }
+.live-room.more::before { content: none; }
+.live-room strong, .live-room span { display: block; overflow-wrap: anywhere; }
+.live-room strong { font-weight: 600; }
+.live-room span { color: var(--text-3); }
 .panel-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-3); }
 .install-box { margin-top: 8px; }
 .install-box .btn-quiet { margin-left: -12px; }
