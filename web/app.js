@@ -4,6 +4,16 @@
   const TAB_KEY = "monopoli_banda_aceh_tab_token";
   const PAGE_TITLE = document.title;
 
+  // Daftar yang sama ada di `src/game.rs` (`TOKEN_PRESETS`)
+  const TOKEN_PRESETS = [
+    { id: "king", label: "Raja", color: "#d97706" },
+    { id: "queen", label: "Ratu", color: "#059669" },
+    { id: "rook", label: "Benteng", color: "#0284c7" },
+    { id: "bishop", label: "Gajah", color: "#dc2626" },
+    { id: "knight", label: "Kuda", color: "#7c3aed" },
+    { id: "pawn", label: "Pion", color: "#db2777" },
+  ];
+
   // Daftar yang sama ada di `src/room.rs`; server menolak teks lain
   const REACTIONS = ['Bayar!', 'Sabar dulu', 'Nego dong', 'Jangan dibeli', 'Hoki kali', 'Apes', 'Cepat sikit', 'Mantap'];
   const REACTION_COOLDOWN_MS = 2000;
@@ -137,6 +147,7 @@
     hoppingPlayer: null,
     diceAnimating: false,
     tradeTargetId: null,
+    counterTradeId: null,
     toggledPropPlayers: new Set(),
     auctionDraft: { key: "", valueK: 0 },
   };
@@ -1134,6 +1145,26 @@
     $("lobbyWatchers").classList.toggle("hidden", !state.spectators.length);
     renderWatcherRows($("lobbyWatchersList"));
 
+    const canPickToken = state.playerId !== null && !watching;
+    $("lobbyTokenField").classList.toggle("hidden", !canPickToken);
+    if (canPickToken) {
+      const me = g.players[state.playerId];
+      $("lobbyTokenPicker").innerHTML = TOKEN_PRESETS.map((t) => {
+        const holder = g.players.find((p) => p.token_id === t.id);
+        const mine = me?.token_id === t.id;
+        const taken = holder && holder.id !== state.playerId;
+        const title = taken ? `Dipakai ${holder.name}` : `Pilih ${t.label}`;
+        return `<button type="button" class="token-opt${mine ? " active" : ""}" style="--c:${t.color}" data-pick-token="${t.id}" aria-pressed="${mine}" title="${esc(title)}"${taken ? " disabled" : ""}>
+          <span class="token-swatch">${chessSvg(t.id, 14)}</span><span>${t.label}</span>
+        </button>`;
+      }).join("");
+      $("lobbyTokenPicker").querySelectorAll("[data-pick-token]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          sendAction({ type: "select_token", token_id: btn.dataset.pickToken });
+        });
+      });
+    }
+
     const seats = g.players.map((p) => {
       const tags = [p.token_label];
       if (p.id === g.host_id) tags.push("Host");
@@ -1669,6 +1700,7 @@
         if (t.to_player === state.playerId) {
           actions = `<div class="btn-row">
             <button class="btn-secondary btn-sm" data-trade-reject="${t.id}">Tolak</button>
+            <button class="btn-secondary btn-sm" data-trade-counter="${t.id}">Tawar balik</button>
             <button class="btn-primary btn-sm" data-trade-accept="${t.id}">Terima</button>
           </div>`;
         } else if (t.from_player === state.playerId) {
@@ -1688,6 +1720,12 @@
       b.addEventListener("click", () =>
         sendAction({ type: "respond_trade", trade_id: Number(b.dataset.tradeAccept ?? b.dataset.tradeReject), accept })
       );
+    });
+    $("pendingTradesList").querySelectorAll("[data-trade-counter]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const trade = pending.find((t) => t.id === Number(b.dataset.tradeCounter));
+        if (trade) openTradeModal(trade.from_player, null, trade);
+      });
     });
 
     const latest = g.logs[g.logs.length - 1];
@@ -2218,7 +2256,7 @@
   }
 
   // ---------- Trade Modal ----------
-  function openTradeModal(preselectTargetId = null, preselectRequestTile = null) {
+  function openTradeModal(preselectTargetId = null, preselectRequestTile = null, counterTrade = null) {
     const g = state.game;
     if (!g) return;
     const targets = g.players.filter((p) => !p.bankrupt && p.id !== state.playerId);
@@ -2226,15 +2264,31 @@
       toast("Tidak ada pemain aktif lain untuk diajak trade.", true);
       return;
     }
-    state.tradeTargetId =
-      preselectTargetId !== null && targets.some((t) => t.id === preselectTargetId)
+    state.counterTradeId = counterTrade ? counterTrade.id : null;
+    state.tradeTargetId = counterTrade
+      ? counterTrade.from_player
+      : preselectTargetId !== null && targets.some((t) => t.id === preselectTargetId)
         ? preselectTargetId
         : targets[0].id;
 
-    $("tradeOfferCash").value = "0";
-    $("tradeRequestCash").value = "0";
-    $("tradeOfferJail").value = "0";
-    $("tradeRequestJail").value = "0";
+    if (counterTrade) {
+      const fromName = g.players[counterTrade.from_player]?.name || "lawan";
+      $("tradeTitle").textContent = `Tawar balik ke ${fromName}`;
+      $("btnSubmitTrade").textContent = "Kirim tawar balik";
+      $("tradeTargetPills").classList.add("hidden");
+      $("tradeOfferCash").value = String(Math.round((counterTrade.request_cash || 0) / 1000));
+      $("tradeRequestCash").value = String(Math.round((counterTrade.offer_cash || 0) / 1000));
+      $("tradeOfferJail").value = String(counterTrade.request_jail_cards || 0);
+      $("tradeRequestJail").value = String(counterTrade.offer_jail_cards || 0);
+    } else {
+      $("tradeTitle").textContent = "Tawaran trade";
+      $("btnSubmitTrade").textContent = "Kirim tawaran";
+      $("tradeTargetPills").classList.remove("hidden");
+      $("tradeOfferCash").value = "0";
+      $("tradeRequestCash").value = "0";
+      $("tradeOfferJail").value = "0";
+      $("tradeRequestJail").value = "0";
+    }
 
     const renderTargets = () => {
       $("tradeTargetPills").innerHTML = targets
@@ -2251,7 +2305,7 @@
         b.addEventListener("click", () => {
           state.tradeTargetId = Number(b.dataset.tradeTarget);
           renderTargets();
-          renderPickers(null);
+          renderPickers(null, null);
         });
       });
 
@@ -2259,25 +2313,30 @@
       $("tradeTargetColLabel").textContent = `${targetObj?.name || "Lawan"} beri`;
     };
 
-    const renderPickers = (autoTileId) => {
-      renderTileCheckboxList("tradeOfferTiles", state.playerId, null);
-      renderTileCheckboxList("tradeRequestTiles", state.tradeTargetId, autoTileId);
+    const renderPickers = (offerIds, requestIds) => {
+      renderTileCheckboxList("tradeOfferTiles", state.playerId, offerIds);
+      renderTileCheckboxList("tradeRequestTiles", state.tradeTargetId, requestIds);
     };
 
     renderTargets();
-    renderPickers(preselectRequestTile);
+    if (counterTrade) {
+      renderPickers(counterTrade.request_tiles || [], counterTrade.offer_tiles || []);
+    } else {
+      renderPickers(null, preselectRequestTile !== null ? [preselectRequestTile] : null);
+    }
     $("tradeModal").classList.remove("hidden");
   }
 
-  function renderTileCheckboxList(elId, ownerId, autoCheckId) {
+  function renderTileCheckboxList(elId, ownerId, autoCheckIds) {
     const g = state.game;
+    const checked = new Set(Array.isArray(autoCheckIds) ? autoCheckIds : autoCheckIds !== null && autoCheckIds !== undefined ? [autoCheckIds] : []);
     const owned = g.board.filter((t) => g.tile_states[t.id].owner === ownerId);
     $(elId).innerHTML = owned.length
       ? owned
           .map(
             (t) => `
           <label class="trade-tile-opt">
-            <input type="checkbox" value="${t.id}" ${autoCheckId === t.id ? "checked" : ""} />
+            <input type="checkbox" value="${t.id}" ${checked.has(t.id) ? "checked" : ""} />
             <span class="choice-swatch" style="background:${t.group ? GROUP_COLORS[t.group] : "#9c9488"}"></span>
             <span>${esc(t.name)}${g.tile_states[t.id].mortgaged ? ", digadai" : ""}</span>
           </label>`
@@ -2297,6 +2356,7 @@
       request_cash: Math.max(0, Math.round(Number($("tradeRequestCash").value || 0) * 1000)),
       request_tiles: Array.from($("tradeRequestTiles").querySelectorAll("input:checked")).map((i) => Number(i.value)),
       request_jail_cards: Math.max(0, Number($("tradeRequestJail").value || 0)),
+      replaces_trade_id: state.counterTradeId,
     });
     closeModal("tradeModal");
   }
@@ -2566,6 +2626,7 @@
 
   function closeModal(id) {
     $(id).classList.add("hidden");
+    if (id === "tradeModal") state.counterTradeId = null;
   }
 
   function resetGameTracking() {
@@ -2736,6 +2797,16 @@
     $("btnTakeSeat").addEventListener("click", () => sendAction({ type: "take_seat" }));
     $("watchersPill").addEventListener("click", () => $("watchersModal").classList.remove("hidden"));
     $("btnStartGame").addEventListener("click", () => $("startModal").classList.remove("hidden"));
+    $("startForm")
+      .querySelectorAll('input[name="startStyle"]')
+      .forEach((radio) => {
+        radio.addEventListener("change", () => {
+          $("startStyleHint").textContent =
+            radio.value === "fast"
+              ? "Langsung dapat 2 tanah acak gratis dan boleh membeli tanah sejak putaran pertama"
+              : "Wajib 1 putaran dulu sebelum membeli tanah";
+        });
+      });
     $("startForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const form = new FormData(e.target);
@@ -2743,6 +2814,7 @@
         type: "start_game",
         rounds: form.get("mode") === "rounds" ? Number(form.get("rounds")) : null,
         turn_seconds: Number(form.get("seconds")) || null,
+        fast_start: form.get("startStyle") === "fast",
       });
       closeModal("startModal");
     });

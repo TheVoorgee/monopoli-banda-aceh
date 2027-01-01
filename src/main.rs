@@ -827,6 +827,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                 r.game.add_player(bot_name, true).map(|_| ())
                             }
                         }
+                        ClientMsg::SelectToken { token_id } => r.game.select_token(pid, &token_id),
                         ClientMsg::KickPlayer { player_id } => r.kick(pid, player_id),
                         ClientMsg::KickSpectator { spectator_id } => {
                             r.kick_spectator(pid, spectator_id)
@@ -838,7 +839,8 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         ClientMsg::StartGame {
                             rounds,
                             turn_seconds,
-                        } => r.start(pid, rounds, turn_seconds),
+                            fast_start,
+                        } => r.start(pid, rounds, turn_seconds, fast_start),
                         ClientMsg::Rematch => r.rematch(pid),
                         ClientMsg::RollDice => r.game.roll_dice(pid).map(|_| ()),
                         ClientMsg::PayJailBail => r.game.pay_jail_bail(pid),
@@ -870,9 +872,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             request_cash,
                             request_tiles,
                             request_jail_cards,
-                        } => r
-                            .game
-                            .propose_trade(
+                            replaces_trade_id,
+                        } => match replaces_trade_id {
+                            Some(old_id) => r.game.counter_trade(
+                                old_id,
                                 pid,
                                 to_player,
                                 offer_cash,
@@ -881,8 +884,19 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                 request_cash,
                                 request_tiles,
                                 request_jail_cards,
-                            )
-                            .map(|_| ()),
+                            ),
+                            None => r.game.propose_trade(
+                                pid,
+                                to_player,
+                                offer_cash,
+                                offer_tiles,
+                                offer_jail_cards,
+                                request_cash,
+                                request_tiles,
+                                request_jail_cards,
+                            ),
+                        }
+                        .map(|_| ()),
                         ClientMsg::RespondTrade { trade_id, accept } => {
                             r.game.respond_trade(pid, trade_id, accept)
                         }
@@ -1114,6 +1128,106 @@ mod tests {
         for text in crate::room::REACTIONS {
             assert!(APP_JS.contains(&format!("'{text}'")), "{text} tidak ada di app.js");
         }
+    }
+
+    #[test]
+    fn page_offers_exactly_the_tokens_the_server_accepts() {
+        for (id, _, color) in crate::game::TOKEN_PRESETS {
+            assert!(
+                APP_JS.contains(&format!("id: \"{id}\"")),
+                "bidak {id} tidak ada di app.js"
+            );
+            assert!(
+                APP_JS.contains(color),
+                "warna {color} untuk {id} tidak ada di app.js"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn websocket_supports_token_selection_fast_start_and_counter_trade() {
+        let addr = spawn_server().await;
+        let mut host = Client::connect(addr).await;
+        host.send(json!({"type": "create_room", "name": "Rafi", "max_players": 2}))
+            .await;
+        let hj = host.wait_for("joined", |m| m["type"] == "joined").await;
+        let code = hj["room_code"].as_str().unwrap().to_string();
+
+        let mut friend = Client::connect(addr).await;
+        friend
+            .send(json!({"type": "join_room", "room_code": code, "name": "Cut", "token": null}))
+            .await;
+        friend.wait_for("joined", |m| m["type"] == "joined").await;
+
+        host.send(json!({"type": "select_token", "token_id": "knight"}))
+            .await;
+        friend
+            .send(json!({"type": "select_token", "token_id": "pawn"}))
+            .await;
+        host.wait_for("bidak terpilih", |m| {
+            m["state"]["players"][0]["token_id"] == "knight"
+                && m["state"]["players"][1]["token_id"] == "pawn"
+                && m["state"]["players"][1]["color"] == "#db2777"
+        })
+        .await;
+
+        host.send(json!({"type": "start_game", "rounds": 20, "turn_seconds": 90, "fast_start": true}))
+            .await;
+        let started = host
+            .wait_for("mulai cepat", |m| m["state"]["round_number"] == 1)
+            .await;
+        assert_eq!(started["state"]["players"][0]["laps_completed"], 1);
+        assert_eq!(started["state"]["players"][1]["laps_completed"], 1);
+
+        let tiles = started["state"]["tile_states"].as_array().unwrap();
+        let h_tile = tiles.iter().position(|t| t["owner"] == 0).unwrap();
+        let f_tile = tiles.iter().position(|t| t["owner"] == 1).unwrap();
+
+        host.send(json!({
+            "type": "propose_trade",
+            "to_player": 1,
+            "offer_cash": 100000,
+            "offer_tiles": [h_tile],
+            "offer_jail_cards": 0,
+            "request_cash": 0,
+            "request_tiles": [f_tile],
+            "request_jail_cards": 0
+        }))
+        .await;
+        let offered = friend
+            .wait_for("tawaran masuk", |m| {
+                m["state"]["trades"]
+                    .as_array()
+                    .is_some_and(|a| !a.is_empty())
+            })
+            .await;
+        let old_id = offered["state"]["trades"][0]["id"].as_u64().unwrap();
+
+        friend
+            .send(json!({
+                "type": "propose_trade",
+                "to_player": 0,
+                "offer_cash": 0,
+                "offer_tiles": [f_tile],
+                "offer_jail_cards": 0,
+                "request_cash": 500000,
+                "request_tiles": [h_tile],
+                "request_jail_cards": 0,
+                "replaces_trade_id": old_id
+            }))
+            .await;
+        let countered = host
+            .wait_for("tawar balik masuk", |m| {
+                m["state"]["trades"]
+                    .as_array()
+                    .is_some_and(|a| a.len() == 2)
+            })
+            .await;
+        let trades = countered["state"]["trades"].as_array().unwrap();
+        assert_eq!(trades[0]["status"], "rejected");
+        assert_eq!(trades[1]["status"], "pending");
+        assert_eq!(trades[1]["from_player"], 1);
+        assert_eq!(trades[1]["request_cash"], 500000);
     }
 
     async fn http_json(
