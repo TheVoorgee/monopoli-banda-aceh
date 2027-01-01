@@ -54,8 +54,34 @@ Alamatnya hilang saat perintah dihentikan. Untuk alamat tetap, pakai dashboard s
 - Lalu lintas masuk lewat alamat NetBird milik VM, jadi jangan publish port hanya ke `127.0.0.1`.
 - `netbird expose` gagal kalau **Block Inbound Connections** menyala di VM.
 
-## Perbarui
-Kirim image baru seperti di atas, lalu di VM:
+## Perbarui otomatis dari GitHub
+Setiap merge ke `main` yang lolos CI diterbitkan ke `ghcr.io/thevoorgee/monopoli-banda-aceh`. VM mengecek setiap 5 menit dan memasangnya sendiri:
+
+- Update ditunda selama masih ada room yang belum selesai. Room yang ditinggal semua pemain baru dihapus setelah 60 menit.
+- Kalau versi baru gagal menyala, versi sebelumnya dijalankan lagi.
+
+Pasang sekali di VM, dari folder repo:
+```bash
+sudo install -m 755 deploy/monopoli-update /usr/local/bin/
+```
+```bash
+sudo install -m 644 deploy/monopoli-update.service deploy/monopoli-update.timer /etc/systemd/system/
+```
+```bash
+sudo monopoli-update --force
+```
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now monopoli-update.timer
+```
+
+`--force` memasang versi terbaru sekarang juga, walaupun ada yang sedang main. Riwayatnya ada di `journalctl -u monopoli-update`, dan `sudo systemctl disable --now monopoli-update.timer` menghentikan update otomatis.
+
+Package di GHCR harus publik supaya VM tidak perlu token. Pemilik repo mengaturnya sekali di **Package settings → Change visibility**.
+
+Perubahan pada file di folder `deploy/` tidak ikut terpasang otomatis, jadi ulangi dua perintah `install` di atas.
+
+## Perbarui manual
+Kirim image baru seperti di bagian Pasang, lalu di VM:
 ```bash
 docker rm -f monopoli
 ```
