@@ -422,6 +422,14 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .tile-name.long { font-size: max(10px, 1.24cqw); font-weight: 500; }
 .tile-penghitaman .tile-name { font-weight: 500; }
 .tile-price { font-size: max(10px, 1.3cqw); line-height: 1.15; color: var(--ink-2); white-space: nowrap; }
+.tile-price.is-rent { padding: 0.14cqw 0.55cqw; border-radius: 0.45cqw; font-weight: 700; line-height: 1.1; }
+.tile-price.is-rent.tier-rent { background: rgba(31, 39, 34, 0.1); color: var(--ink); }
+.tile-price.is-rent.tier-built { background: #d97706; color: #fffaf0; }
+.tile-price.is-rent.tier-hotel { background: #991b1b; color: #fef08a; box-shadow: 0 0 0 1px rgba(254, 240, 138, 0.45); }
+.tile-price.is-rent.tier-free { background: rgba(29, 90, 68, 0.14); color: var(--emerald); }
+.tile-price.is-rent.tier-pawned { color: var(--ink-2); font-weight: 600; }
+.tile.is-owned:not(.mortgaged):not(.tile-broken) { background: color-mix(in srgb, var(--owner-c) 8%, var(--paper)); }
+.tile.is-owned:not(.mortgaged):not(.tile-broken):hover { background: color-mix(in srgb, var(--owner-c) 14%, #fffaf0); }
 /* Baris tengah: cap pemilik, lalu ikon petak atau bidak yang sedang singgah */
 .tile-mid { flex: 0 1 3.5cqw; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5cqw; transform-style: preserve-3d; }
 .side-left .tile-mid, .side-right .tile-mid { flex-basis: 2.8cqw; }
@@ -457,16 +465,20 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .tile.active-tile::after, .tile.selected-tile::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--gold); pointer-events: none; z-index: 3; }
 .tile.selected-tile::after { border-color: var(--emerald); }
 
-/* Rumah dan hotel */
-.house-pip { display: block; flex: none; width: 1.8cqw; height: 1.8cqw; overflow: visible; }
-.hotel-pip { display: block; flex: none; width: 4cqw; height: 2cqw; overflow: visible; }
+/* Rumah dan hotel: miniatur Rumoh Aceh terangkat dari pita warna */
+.house-pip { display: block; flex: none; width: 2.05cqw; height: 2.05cqw; overflow: visible; transform: translateZ(4px); filter: drop-shadow(0 0.25cqw 0.28cqw rgba(18, 12, 6, 0.48)); }
+.hotel-pip { display: block; flex: none; width: 4.5cqw; height: 2.25cqw; overflow: visible; transform: translateZ(7px); filter: drop-shadow(0 0.35cqw 0.35cqw rgba(18, 12, 6, 0.55)); }
 /* Garis warna di petak samping tegak, jadi hotelnya ikut diputar menghadap tengah papan */
-.side-left .hotel-pip { transform: rotate(90deg); }
-.side-right .hotel-pip { transform: rotate(-90deg); }
+.side-left .hotel-pip { transform: translateZ(7px) rotate(90deg); }
+.side-right .hotel-pip { transform: translateZ(7px) rotate(-90deg); }
 .color-band .roof { fill: #fffaf0; stroke: var(--ink); stroke-width: 0.7; stroke-linejoin: round; }
-.color-band .wall { fill: #e9cf9a; stroke: var(--ink); stroke-width: 0.6; }
-.color-band .posts { fill: none; stroke: #fffaf0; stroke-width: 1.3; }
+.color-band .roof-top { fill: #f59e0b; stroke: var(--ink); stroke-width: 0.65; stroke-linejoin: round; }
+.color-band .wall { fill: #e9cf9a; stroke: var(--ink); stroke-width: 0.65; }
+.color-band .window { fill: #1f2722; opacity: 0.72; }
+.color-band .posts { fill: none; stroke: #fffaf0; stroke-width: 1.25; }
+.color-band .crest { fill: #b17f22; stroke: var(--ink); stroke-width: 0.45; }
 .hotel-pip .roof { fill: #ffd668; }
+.hotel-pip .crest { fill: #fef08a; }
 
 /* ---------- Bidak ---------- */
 .pawns-layer { display: flex; align-items: center; pointer-events: none; transform-style: preserve-3d; }
@@ -503,7 +515,15 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 }
 .center-inner-frame { position: relative; width: 100%; height: 100%; border: 1px solid rgba(29, 90, 68, 0.45); outline: 1px solid rgba(29, 90, 68, 0.25); outline-offset: -0.7cqw; transform-style: preserve-3d; }
 
-.center-art { position: absolute; top: 3%; left: 28.5%; width: 43%; fill: #b17f22; }
+/* Label tipis 4 kawasan di sisi dalam papan, terinspirasi peta cetak */
+.zone-label { position: absolute; font: 600 1.2cqw/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: rgba(29, 90, 68, 0.56); white-space: nowrap; pointer-events: none; user-select: none; }
+.zone-bottom { bottom: 1.35cqw; left: 50%; transform: translateX(-50%); }
+.zone-top { top: 1.35cqw; left: 50%; transform: translateX(-50%); }
+.zone-left { left: 1.35cqw; top: 50%; writing-mode: vertical-rl; transform: translateY(-50%) rotate(180deg); }
+.zone-right { right: 1.35cqw; top: 50%; writing-mode: vertical-rl; transform: translateY(-50%); }
+.has-moment .zone-top { opacity: 0; }
+
+.center-art { position: absolute; top: 6.4%; left: 30%; width: 40%; fill: #b17f22; }
 
 /* Momen: kartu cetak yang mengganti Pinto Aceh beberapa detik. Warnanya mengikuti jenis kejadian,
    dan kejadian properti memakai pita warna setnya seperti kartu hak milik. */
@@ -527,24 +547,32 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 .look-penghitaman { --card: #2c2224; --on: #f6d9d3; --sub: #cfa9a3; }
 .look-sabang { --card: #0e5f70; --on: #eef8f8; --sub: #b9dde2; }
 .look-bonus { --card: #f6dd9b; --on: #4b3008; --sub: #6f5220; }
+.moment.has-stamp { position: relative; }
+.moment-stamp { position: absolute; top: 1.2cqw; right: 1.4cqw; padding: 0.25cqw 0.9cqw; border-radius: 0.5cqw; border: 1.5px solid currentColor; background: var(--card); font: 700 max(9px, 1.45cqw)/1.1 var(--display); letter-spacing: 0.08em; transform: rotate(-4deg); opacity: 0.92; pointer-events: none; z-index: 2; }
+.look-deed .moment-stamp, .look-set .moment-stamp { top: 3.1cqw; }
 .parkir-sign { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 1.2cqw; background: #1f5fa8; color: #fff; font: 600 6cqw/1 var(--display); }
 
 .center-plaque { position: absolute; top: 50.5%; left: 50%; transform: translateX(-50%); width: 62%; padding: 1cqw 0 1.1cqw; text-align: center; background: var(--emerald); color: var(--paper); clip-path: polygon(0 0, 100% 0, 95.5% 50%, 100% 100%, 0 100%, 4.5% 50%); }
 .plaque-main { font: 600 6cqw/1 var(--display); letter-spacing: 0.01em; }
 .plaque-sub { margin-top: 0.5cqw; font: 500 2.1cqw/1.1 var(--display); color: #f0cf87; }
 
-.deck-stack { position: absolute; bottom: 5%; width: 23%; aspect-ratio: 0.82; transform-style: preserve-3d; }
-.deck-pemutihan { left: 5%; }
-.deck-penghitaman { right: 5%; }
-.deck-slice, .deck-top { position: absolute; inset: 0; border-radius: 1.1cqw; }
-.deck-slice.s1 { transform: translate(0.7cqw, 0.9cqw); background: var(--emerald-deep); opacity: 0.35; }
-.deck-slice.s2 { transform: translateZ(5px) translate(0.3cqw, 0.45cqw); background: #d9ceb5; }
-.deck-top { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4cqw; transform: translateZ(10px); box-shadow: inset 0 0 0 0.5cqw var(--paper), inset 0 0 0 calc(0.5cqw + 1px) currentColor; }
-.deck-motif { width: 54%; }
+.deck-stack { --cards: 1; position: absolute; bottom: 7.5%; width: 23%; aspect-ratio: 0.82; transform-style: preserve-3d; }
+.deck-pemutihan { left: 6.5%; }
+.deck-penghitaman { right: 6.5%; }
+.deck-slice, .deck-top { position: absolute; inset: 0; border-radius: 1.1cqw; transition: transform 0.25s var(--ease), opacity 0.25s var(--ease); }
+.deck-slice.s1 { transform: translate(calc(0.3cqw + var(--cards) * 0.7cqw), calc(0.4cqw + var(--cards) * 0.85cqw)); background: var(--emerald-deep); opacity: 0.35; }
+.deck-slice.s2 { transform: translateZ(calc(1px + var(--cards) * 4px)) translate(calc(0.15cqw + var(--cards) * 0.45cqw), calc(0.2cqw + var(--cards) * 0.55cqw)); background: #cfc2a4; }
+.deck-slice.s3 { transform: translateZ(calc(2px + var(--cards) * 8px)) translate(calc(0.08cqw + var(--cards) * 0.22cqw), calc(0.1cqw + var(--cards) * 0.28cqw)); background: #e5dac2; }
+.deck-top { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4cqw; transform: translateZ(calc(3px + var(--cards) * 12px)); box-shadow: inset 0 0 0 0.5cqw var(--paper), inset 0 0 0 calc(0.5cqw + 1px) currentColor; }
+.deck-low .deck-slice.s2 { opacity: 0.5; }
+.deck-empty .deck-slice { opacity: 0.15; }
+.deck-empty .deck-top { opacity: 0.45; }
+.deck-motif { width: 56%; }
 .deck-title { font: 600 2cqw/1.2 var(--display); }
 .deck-count { font-size: 1.4cqw; line-height: 1.2; }
 .deck-pemutihan .deck-top { background: #e5efdf; color: var(--emerald); }
-.deck-penghitaman .deck-slice.s2 { background: #120c0d; }
+.deck-penghitaman .deck-slice.s2 { background: #140d0f; }
+.deck-penghitaman .deck-slice.s3 { background: #211719; }
 .deck-penghitaman .deck-top { background: #2c2224; color: #e8a79c; box-shadow: inset 0 0 0 0.5cqw #2c2224, inset 0 0 0 calc(0.5cqw + 1px) currentColor; }
 .deck-pulse .deck-top { animation: deckLift 0.5s var(--ease); }
 @keyframes deckLift {
@@ -735,6 +763,26 @@ input[type="checkbox"], .mode-option input { width: 16px; height: 16px; accent-c
 
 /* Balon reaksi: kertas seperti papan, ekornya menunjuk ke bidak yang bicara */
 .hud-player-card { position: relative; }
+.avatar-wrap { position: relative; flex: none; }
+.rank-pill {
+  position: absolute;
+  bottom: -3px;
+  right: -4px;
+  z-index: 2;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font: 800 9.5px/1 var(--sans);
+  background: var(--surface-3);
+  color: var(--text-2);
+  box-shadow: 0 0 0 1.5px var(--surface-1);
+}
+.rank-pill.rank-1 { background: #eab308; color: #241604; }
+.rank-pill.rank-2 { background: #e2e8f0; color: #1e293b; }
+.rank-pill.rank-3 { background: #c27844; color: #fffaf0; }
 .hud-bubble { position: absolute; top: 32px; left: 64px; z-index: 2; padding: 4px 12px; border-radius: 4px 12px 12px 12px; background: var(--paper); color: var(--ink); font-weight: 700; line-height: 20px; white-space: nowrap; box-shadow: 0 4px 12px rgba(12, 7, 4, 0.4); pointer-events: none; }
 .watchers-card > p { margin-top: 12px; }
 #watchersPill { position: relative; }
@@ -1029,8 +1077,9 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
   .hud-p-top .chess-avatar { width: 28px !important; height: 28px !important; }
   .hud-p-net, .deed-tracker, .player-props-section, .hud-p-name-row .you-tag, .hud-player-card:not(.open) .hud-p-sub, .hud-player-card:not(.open) .hud-p-foot { display: none; }
   .hud-p-top { min-height: 40px; cursor: pointer; }
-  .hud-player-card:not(.open) .hud-p-top { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-content: center; }
-  .hud-player-card:not(.open) .chess-avatar { grid-row: 1 / 3; align-self: center; }
+  .hud-player-card:not(.open) .hud-p-top { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-content: center; }
+  .hud-player-card:not(.open) .avatar-wrap { grid-row: 1 / 3; align-self: center; }
+  .rank-pill { bottom: -3px; right: -4px; min-width: 15px; height: 13px; padding: 0 2px; font-size: 8.5px; line-height: 1; }
   .hud-player-card:not(.open) .hud-p-money { display: flex; gap: 8px; text-align: left; line-height: 16px; }
   /* Sel sempit: perubahan kas menempati baris nama sebentar, pemiliknya tetap jelas dari bidak */
   .hud-player-card:not(.open):has(.hud-p-delta) .hud-p-main { visibility: hidden; }
@@ -1064,8 +1113,8 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
   .house-pip { width: 1.9cqw; height: 1.9cqw; }
   .tile.active-tile::after, .tile.selected-tile::after { border-width: 2px; }
   .deck-title { font-size: max(9px, 3cqw); }
-  .deck-count, .center-status-pill { display: none; }
-  .deck-stack { width: 30%; }
+  .deck-count, .center-status-pill, .zone-label { display: none; }
+  .deck-stack { bottom: 5%; width: 30%; }
   .dice-cluster { transform: translateZ(21px) scale(0.72); }
 
   .action-dock { width: 100%; margin: 0; min-height: 0; padding: 12px 16px; gap: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
@@ -1101,6 +1150,8 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
   /* Papan selebar HP: kalimat kartu mengalah, yang tinggal judul dan akibatnya */
   .moment-slot { left: 2%; right: 2%; height: 46%; }
   .moment { gap: 8px; padding: 8px 12px; }
+  .moment-stamp { top: 4px; right: 6px; padding: 1px 5px; font-size: 9px; }
+  .look-deed .moment-stamp, .look-set .moment-stamp { top: 11px; }
   .moment-art { width: 32px; height: 32px; }
   .parkir-sign { font-size: 22px; border-radius: 4px; }
   .moment:has(.moment-note) .moment-text { display: none; }

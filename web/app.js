@@ -64,44 +64,80 @@
     return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true">${p}</svg>`;
   }
 
-  // ---------- Bespoke Banda Aceh Region Mini SVG Artwork ----------
+  // ---------- Ilustrasi editorial 40 petak Banda Aceh (gaya garis cetak seragam) ----------
   function tileArtSvg(art, size = 28) {
+    const k = 'stroke="#1f2722" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
     const map = {
-      mosque: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4c-3.5 2.5-6 5-6 8h12c0-3-2.5-5.5-6-8Z" fill="#1e3a8a"/><rect x="6" y="12" width="16" height="10" rx="1" fill="#e2e8f0" stroke="#1e3a8a" stroke-width="1.4"/><path d="M12 22v-5a2 2 0 0 1 4 0v5" fill="#1e3a8a"/><rect x="3" y="9" width="2.5" height="13" fill="#d97706"/><rect x="22.5" y="9" width="2.5" height="13" fill="#d97706"/></svg>`,
-      gunongan: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4l3 5-2 1 4 5-2 1 5 6H6l5-6-2-1 4-5-2-1 3-5Z" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/><rect x="4" y="22" width="20" height="3" rx="1" fill="#c89b3c"/></svg>`,
-      seulawah: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4l2.5 7 8 3v2.5l-8-1.5v5l3 2v1.8l-4.2-1-4.3 1V22l3-2v-5l-8 1.5V14l8-3L14 4Z" fill="#1e7c44"/><circle cx="14" cy="14" r="11" fill="none" stroke="#c89b3c" stroke-width="1" stroke-dasharray="3 2"/></svg>`,
-      pltd: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M3 17h22l-3 6H6l-3-6Z" fill="#991b1b"/><rect x="7" y="10" width="14" height="7" fill="#334155"/><rect x="10" y="6" width="3" height="4" fill="#d97706"/><rect x="15" y="6" width="3" height="4" fill="#d97706"/><path d="M3 24c4-1 8 1 11 0s7-1 11 0" stroke="#0284c7" stroke-width="1.5" fill="none"/></svg>`,
-      boat: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 5v11h8L14 5Z" fill="#c89b3c"/><path d="M13 7L7 16h6V7Z" fill="#7c4a2d"/><path d="M4 18h20l-3 4H7l-3-4Z" fill="#334155"/><path d="M3 24c4-1.2 8 1.2 11 0s7-1.2 11 0" stroke="#0284c7" stroke-width="1.5" fill="none"/></svg>`,
-      bridge_sea: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M3 17q11-9 22 0" fill="none" stroke="#7c4a2d" stroke-width="2.2"/><path d="M3 18h22" stroke="#334155" stroke-width="2"/><path d="M8 15v5M14 13v7M20 15v5" stroke="#7c4a2d" stroke-width="1.4"/><path d="M3 23c4-1 8 1 11 0s7-1 11 0" stroke="#0284c7" stroke-width="1.6" fill="none"/></svg>`,
-      campus: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 5 3 10l11 5 11-5-11-5Z" fill="#0369a1"/><path d="M7 13v6c0 2 3.5 3.5 7 3.5s7-1.5 7-3.5v-6" fill="none" stroke="#0369a1" stroke-width="2"/><path d="M23 11v7" stroke="#d97706" stroke-width="2"/></svg>`,
-      coffee: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M6 11h12v7a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5v-7Z" fill="#7c4a2d"/><path d="M18 12h3a2.5 2.5 0 0 1 0 5h-3" fill="none" stroke="#7c4a2d" stroke-width="2"/><path d="M10 6c0 2 2 2 2 4M14 5c0 2 2 2 2 4" stroke="#d97706" stroke-width="1.5" fill="none"/></svg>`,
-      bridge: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M2 19h24M6 19V9l8 6 8-6v10" fill="none" stroke="#0284c7" stroke-width="2"/><path d="M4 23h20" stroke="#38bdf8" stroke-width="1.6"/></svg>`,
-      stadium: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><ellipse cx="14" cy="15" rx="11" ry="6" fill="#16a34a" stroke="#9d174d" stroke-width="2"/><ellipse cx="14" cy="15" rx="6" ry="3" fill="none" stroke="#fff" stroke-width="1.2"/></svg>`,
-      culinary: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M5 14h18a9 9 0 0 1-18 0Z" fill="#be185d"/><path d="M9 11c0-2 2-2 2-4M14 10c0-2 2-2 2-4M19 11c0-2 2-2 2-4" stroke="#f59e0b" stroke-width="1.5" fill="none"/><rect x="8" y="22" width="12" height="2" rx="1" fill="#334155"/></svg>`,
-      skyline: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="4" y="11" width="6" height="13" fill="#9d174d"/><rect x="11" y="5" width="7" height="19" fill="#334155"/><rect x="19" y="9" width="5" height="15" fill="#be185d"/><path d="M13 8h3M13 12h3M13 16h3" stroke="#fde68a" stroke-width="1.5"/></svg>`,
-      market: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M4 11 6 5h16l2 6H4Z" fill="#ea580c"/><rect x="6" y="11" width="16" height="12" fill="#fed7aa" stroke="#c2410c" stroke-width="1.5"/><rect x="11" y="15" width="6" height="8" fill="#c2410c"/></svg>`,
-      lantern: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><ellipse cx="14" cy="14" rx="7" ry="8" fill="#dc2626" stroke="#f59e0b" stroke-width="1.6"/><path d="M14 6v16M9 10h10M9 18h10" stroke="#fde68a" stroke-width="1.2"/><rect x="11" y="4" width="6" height="2" fill="#f59e0b"/><rect x="11" y="22" width="6" height="2" fill="#f59e0b"/></svg>`,
-      shophouse: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="4" y="9" width="9" height="14" fill="#ea580c"/><rect x="15" y="7" width="9" height="16" fill="#c2410c"/><path d="M6 12h5M6 16h5M17 10h5M17 14h5" stroke="#fff7ed" stroke-width="1.5"/></svg>`,
-      sunset: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="15" r="6" fill="#f97316"/><path d="M3 18h22" stroke="#dc2626" stroke-width="2"/><path d="M4 22c4-1.5 8 1.5 10 0s6-1.5 10 0" stroke="#0284c7" stroke-width="1.8" fill="none"/></svg>`,
-      river: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="9" cy="10" r="4.5" fill="#16a34a"/><rect x="8.2" y="14" width="1.8" height="6" fill="#7c4a2d"/><path d="M3 22c6-4 14 2 22-3" stroke="#0284c7" stroke-width="2.5" fill="none"/></svg>`,
-      highway: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M10 5h8l5 19H5L10 5Z" fill="#334155"/><path d="M14 7v4M14 13v4M14 19v4" stroke="#facc15" stroke-width="2"/></svg>`,
-      office: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="7" y="4" width="14" height="20" rx="1.5" fill="#1e293b" stroke="#ca8a04" stroke-width="1.4"/><path d="M10 8h3M15 8h3M10 12h3M15 12h3M10 16h3M15 16h3" stroke="#fde047" stroke-width="1.6"/></svg>`,
-      villa: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 5 4 13h20L14 5Z" fill="#ca8a04"/><rect x="6" y="13" width="16" height="10" fill="#fef3c7" stroke="#a16207" stroke-width="1.4"/><rect x="12" y="17" width="4" height="6" fill="#a16207"/></svg>`,
-      park: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="10" cy="11" r="5" fill="#15803d"/><circle cx="18" cy="12" r="4.5" fill="#16a34a"/><rect x="9" y="15" width="2" height="7" fill="#7c4a2d"/><rect x="17" y="16" width="2" height="6" fill="#7c4a2d"/><path d="M3 23h22" stroke="#15803d" stroke-width="2"/></svg>`,
-      roundabout: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="9" fill="none" stroke="#334155" stroke-width="3.2"/><circle cx="14" cy="14" r="3.5" fill="#15803d" stroke="#facc15" stroke-width="1.4"/></svg>`,
-      ferry: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M4 17h20l-2.5 5h-15L4 17Z" fill="#0369a1"/><rect x="7" y="10" width="14" height="7" rx="1.5" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/><rect x="12" y="6" width="4" height="4" fill="#d97706"/></svg>`,
-      bus: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="4" y="7" width="20" height="13" rx="3" fill="#1e293b"/><rect x="6" y="9" width="16" height="5" rx="1" fill="#bae6fd"/><circle cx="9" cy="21" r="2.2" fill="#0f172a"/><circle cx="19" cy="21" r="2.2" fill="#0f172a"/></svg>`,
-      citybus: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="4" y="7" width="20" height="13" rx="3" fill="#0284c7"/><rect x="6" y="9" width="16" height="5" rx="1" fill="#e0f2fe"/><circle cx="9" cy="21" r="2.2" fill="#0f172a"/><circle cx="19" cy="21" r="2.2" fill="#0f172a"/></svg>`,
-      plane: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4l2.5 7.5 7.5 2.5v2.2l-7.5-1.2v5l2.8 2v1.6l-5.3-1-5.3 1V22l2.8-2v-5L4 16.2V14l7.5-2.5L14 4Z" fill="#0f172a"/></svg>`,
-      water: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4c5 7 8 10.5 8 14a8 8 0 1 1-16 0c0-3.5 3-7 8-14Z" fill="#0284c7"/></svg>`,
-      bolt: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M15 3 6 15h7l-2 10 11-13h-7l0-9Z" fill="#eab308" stroke="#854d0e" stroke-width="1"/></svg>`,
-      pemutihan: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10.5" fill="#ecfdf5" stroke="#15803d" stroke-width="1.6"/><path d="M14 5.5l2.3 5.2 5.7.6-4.3 3.7 1.3 5.6L14 17.6 9 20.6l1.3-5.6-4.3-3.7 5.7-.6L14 5.5Z" fill="#d97706"/></svg>`,
-      penghitaman: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10.5" fill="#18181b" stroke="#dc2626" stroke-width="1.8"/><path d="M15.5 5 8.5 15h5.2L12.5 23l7-10h-5.2L15.5 5Z" fill="#ef4444" stroke="#fca5a5" stroke-width="0.6"/></svg>`,
-      tax: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><circle cx="14" cy="14" r="10" fill="#1e293b" stroke="#d97706" stroke-width="1.8"/><text x="14" y="18.5" text-anchor="middle" fill="#fde68a" font-size="11" font-weight="900">Rp</text></svg>`,
-      sabang: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 4v11h8L14 4Z" fill="#f5d68a"/><path d="M13 6L7 15h6V6Z" fill="#bae6fd"/><path d="M4 17h20l-2.5 4.5h-15L4 17Z" fill="#fff"/><path d="M3 24c4-1.5 8 1.5 11 0s7-1.5 11 0" stroke="#7dd3fc" stroke-width="1.8" fill="none"/></svg>`,
-      start: `<svg viewBox="0 0 28 28" width="${size}" height="${size}" fill="none" stroke="#b3261e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M25 14H4M11 6l-8 8 8 8"/></svg>`,
-      jail: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><rect x="4" y="4" width="20" height="20" rx="2" fill="#f0a040"/><circle cx="14" cy="12" r="4" fill="#3a2a1c"/><path d="M7 24c0-5 3-7 7-7s7 2 7 7Z" fill="#3a2a1c"/><path d="M4 4h20v20H4ZM9 4v20M14 4v20M19 4v20" fill="none" stroke="#2c3438" stroke-width="1.8"/></svg>`,
-      bonus: `<svg viewBox="0 0 28 28" width="${size}" height="${size}"><path d="M14 3l2.9 6 6.6.9-4.8 4.6 1.2 6.5L14 17.8 8.1 21l1.2-6.5L4.5 9.9l6.6-.9L14 3Z" fill="#f59e0b" stroke="#78350f" stroke-width="1.3"/></svg>`,
+      // Masjid Raya Baiturrahman: 3 kubah hitam-biru, fasad putih, 2 menara & halaman
+      mosque: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="3" y="29" width="30" height="3" rx="1" fill="#d9cbb0" ${k}/><path d="M12 15c0-4.5 2.7-7 6-9 3.3 2 6 4.5 6 9Z" fill="#1e293b" ${k}/><path d="M6 19c0-3 1.7-4.5 3.8-6 2 1.5 3.7 3 3.7 6Z" fill="#334155" ${k}/><path d="M22.5 19c0-3 1.7-4.5 3.7-6 2.1 1.5 3.8 3 3.8 6Z" fill="#334155" ${k}/><rect x="6" y="18" width="24" height="11" fill="#f8f4ea" ${k}/><path d="M15.5 29v-6a2.5 2.5 0 0 1 5 0v6" fill="#1d5a44" ${k}/><path d="M10 29v-4a1.5 1.5 0 0 1 3 0v4M23 29v-4a1.5 1.5 0 0 1 3 0v4" fill="#334155"/><rect x="3" y="10" width="3" height="19" fill="#f0d99e" ${k}/><rect x="30" y="10" width="3" height="19" fill="#f0d99e" ${k}/><path d="M4.5 6.5v3.5M31.5 6.5v3.5M18 3.5V6" stroke="#b17f22" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+      // Gunongan: taman berundak putih khas Sultan Iskandar Muda
+      gunongan: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="4" y="28" width="28" height="4" rx="1" fill="#c89b3c" ${k}/><path d="M7 28l3-6h16l3 6Z" fill="#f8f4ea" ${k}/><path d="M10 22l2.5-6h11l2.5 6Z" fill="#f0ede4" ${k}/><path d="M13 16l2.2-5h5.6l2.2 5Z" fill="#f8f4ea" ${k}/><path d="M18 4l3 7h-6Z" fill="#f5e6c4" ${k}/><path d="M15.5 28v-4.2a2.5 2.5 0 0 1 5 0V28" fill="#1d5a44" ${k}/><circle cx="18" cy="4" r="1.4" fill="#b17f22"/></svg>`,
+      // Monumen Pesawat Seulawah RI-001 di Blang Padang
+      seulawah: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="18" cy="18" r="14" fill="#e5efdf" stroke="#b17f22" stroke-width="1.2" stroke-dasharray="2.5 2.5"/><path d="M18 5l2.8 8.5L31 17v2.8l-10.2-1.8v6.2l3.8 2.6v2.1L19.4 27.6h-2.8L11.4 28.9v-2.1l3.8-2.6V18L5 19.8V17l10.2-3.5Z" fill="#1d5a44" ${k}/><path d="M18 7.5v18" stroke="#f0d99e" stroke-width="1.1"/></svg>`,
+      // PLTD Apung: kapal pembangkit listrik raksasa terdampar
+      pltd: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="3" y="27" width="30" height="4" rx="1" fill="#d9cbb0" ${k}/><path d="M3 19h30l-4 8H7Z" fill="#991b1b" ${k}/><rect x="7" y="12" width="22" height="7" rx="1" fill="#475569" ${k}/><rect x="11" y="6.5" width="4.5" height="5.5" fill="#d97706" ${k}/><rect x="20.5" y="6.5" width="4.5" height="5.5" fill="#d97706" ${k}/><path d="M10 15.5h3M16.5 15.5h3M23 15.5h3" stroke="#fef3c7" stroke-width="1.5" stroke-linecap="round"/><path d="M13 4.5q2-1.5 3 0M22.5 4.5q2-1.5 3 0" stroke="#94a3b8" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>`,
+      // Perahu nelayan tradisional Gampong Jawa
+      boat: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M18 5v15h10L18 5Z" fill="#e9c46a" ${k}/><path d="M16 8L7 20h9V8Z" fill="#a45a35" ${k}/><path d="M4 22h28l-4 6H8Z" fill="#334155" ${k}/><path d="M4 31c4.5-1.6 9 1.6 14 0s9.5-1.6 14 0" stroke="#0284c7" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`,
+      // Jembatan muara Alue Naga
+      bridge_sea: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M4 22Q18 9 32 22" fill="none" stroke="#8b4d2b" stroke-width="2.4" stroke-linecap="round"/><path d="M3 22h30" stroke="#334155" stroke-width="2.4" stroke-linecap="round"/><path d="M10 17.5V27M18 14.5V27M26 17.5V27" stroke="#8b4d2b" stroke-width="1.6"/><path d="M3 30c4.5-1.5 9.5 1.5 15 0s10.5-1.5 15 0" stroke="#0284c7" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`,
+      // Kampus Darussalam (USK & UIN): toga & menara pendidikan
+      campus: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M18 6 4 13l14 7 14-7Z" fill="#0369a1" ${k}/><path d="M9 15.5v8.5c0 2.5 4 4.5 9 4.5s9-2 9-4.5v-8.5" fill="#bae6fd" ${k}/><path d="M29 14.5v8.5" stroke="#d97706" stroke-width="2.2" stroke-linecap="round"/><circle cx="29" cy="24" r="2" fill="#d97706" ${k}/></svg>`,
+      // Kopi sanger khas warkop Rukoh
+      coffee: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="6" y="29" width="20" height="3" rx="1.5" fill="#d9cbb0" ${k}/><path d="M8 14h16v9a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6Z" fill="#6f3e21" ${k}/><path d="M9 14h14v3.5H9Z" fill="#f3dfc1"/><path d="M24 16h3.5a3 3 0 0 1 0 6H24" fill="none" stroke="#6f3e21" stroke-width="2.2"/><path d="M12.5 10.5c0-2 2-2.5 2-4.5M17.5 10c0-2 2-2.5 2-4.5" stroke="#b17f22" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>`,
+      // Jembatan Krueng Aceh / Lamnyong
+      bridge: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M3 23h30" stroke="#334155" stroke-width="2.6" stroke-linecap="round"/><path d="M9 23V10l9 9 9-9v13" fill="none" stroke="#0284c7" stroke-width="2" stroke-linejoin="round"/><path d="M9 10l-5 13M27 10l5 13" stroke="#0284c7" stroke-width="1.4"/><path d="M4 29c4.5-1.5 9.5 1.5 14 0s9.5-1.5 14 0" stroke="#38bdf8" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`,
+      // Stadion Harapan Bangsa Lhong Raya
+      stadium: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><ellipse cx="18" cy="21" rx="14.5" ry="8.5" fill="#cbd5e1" ${k}/><ellipse cx="18" cy="19" rx="11.5" ry="6" fill="#16a34a" ${k}/><ellipse cx="18" cy="19" rx="5.5" ry="2.8" fill="none" stroke="#f8fafc" stroke-width="1.3"/><path d="M18 13v12" stroke="#f8fafc" stroke-width="1.1"/><path d="M7 10h2.5M26.5 10H29" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/><path d="M8.2 10v6M27.8 10v6" stroke="#334155" stroke-width="1.4"/></svg>`,
+      // Mangkuk Mie Aceh panas dengan sumpit
+      culinary: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M5 18h26a13 13 0 0 1-26 0Z" fill="#be185d" ${k}/><ellipse cx="18" cy="18" rx="12.5" ry="3.5" fill="#f59e0b" ${k}/><path d="M11 17.5q3-2.5 7 0t7 0" stroke="#92400e" stroke-width="1.4" fill="none"/><path d="M22 14.5 31 7M24 16l8-6" stroke="#7c4a2d" stroke-width="1.8" stroke-linecap="round"/><rect x="11" y="29" width="14" height="3" rx="1.2" fill="#334155" ${k}/><path d="M12 12c0-2 1.8-2.5 1.8-4.5M17 11c0-2 1.8-2.5 1.8-4.5" stroke="#d97706" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>`,
+      // Kawasan niaga & hotel modern Banda Aceh
+      skyline: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="4" y="15" width="8.5" height="16" rx="1" fill="#9d174d" ${k}/><rect x="13.5" y="7" width="9.5" height="24" rx="1" fill="#334155" ${k}/><rect x="24" y="12" width="8" height="19" rx="1" fill="#be185d" ${k}/><path d="M16.2 11h4M16.2 15.5h4M16.2 20h4M6.5 19h3.5M6.5 23.5h3.5M26.5 16h3M26.5 20.5h3" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/><path d="M2 31h32" stroke="#1f2722" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+      // Pasar Aceh tradisional beratap tenda belang
+      market: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="6" y="15" width="24" height="16" fill="#fde6c4" ${k}/><path d="M4 15 7.5 6h21L32 15Z" fill="#ea580c" ${k}/><path d="M12.5 6 11 15M18 6v9M23.5 6l1.5 9" stroke="#fff7ed" stroke-width="1.8"/><rect x="13.5" y="21" width="9" height="10" rx="1" fill="#9a3412" ${k}/><path d="M4 31h28" stroke="#1f2722" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+      // Lampion Pecinan Peunayong
+      lantern: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><ellipse cx="18" cy="18" rx="9" ry="10" fill="#dc2626" ${k}/><path d="M18 8v20M11 14h14M11 22h14" stroke="#fde047" stroke-width="1.3"/><rect x="14" y="4.5" width="8" height="3.5" rx="1" fill="#f59e0b" ${k}/><rect x="14" y="28" width="8" height="3.5" rx="1" fill="#f59e0b" ${k}/><path d="M18 31.5V34" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+      // Deretan ruko niaga Lampaseh/Merduati
+      shophouse: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="4" y="12" width="13" height="19" fill="#ea580c" ${k}/><rect x="19" y="8" width="13" height="23" fill="#c2410c" ${k}/><path d="M7 16h7M7 21h7M22 12.5h7M22 17.5h7M22 22.5h7" stroke="#fff7ed" stroke-width="1.7" stroke-linecap="round"/><path d="M2 31h32" stroke="#1f2722" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+      // Matahari terbenam Pantai Ulee Lheue
+      sunset: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="3" y="5" width="30" height="18" rx="3" fill="#fde68a" stroke="#d97706" stroke-width="1.1"/><circle cx="18" cy="20" r="7.5" fill="#f97316" ${k}/><path d="M3 23h30" stroke="#991b1b" stroke-width="2" stroke-linecap="round"/><path d="M4 27.5c4.5-1.6 9 1.6 14 0s9.5-1.6 14 0" stroke="#0284c7" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M7 31.5c3.5-1.2 7.5 1.2 11 0s7.5-1.2 11 0" stroke="#38bdf8" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>`,
+      // Sungai & pepohonan rimbun Lamdom
+      river: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="11.5" cy="12" r="6" fill="#16a34a" ${k}/><rect x="10.2" y="18" width="2.6" height="8" fill="#7c4a2d" ${k}/><circle cx="25" cy="14" r="4.5" fill="#15803d" ${k}/><rect x="24" y="18.5" width="2" height="6.5" fill="#7c4a2d" ${k}/><path d="M3 28.5c7-5 15 3 30-4" stroke="#0284c7" stroke-width="3.6" fill="none" stroke-linecap="round"/><path d="M5 29c6.5-4 14 2.5 26-3" stroke="#bae6fd" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>`,
+      // Jalan utama Batoh
+      highway: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M12 6h12l8 24H4Z" fill="#334155" ${k}/><path d="M18 9v5M18 17v5M18 25v4" stroke="#facc15" stroke-width="2.2" stroke-linecap="round"/><path d="M7 30 14 6M29 30 22 6" stroke="#e2e8f0" stroke-width="1" stroke-opacity="0.5"/></svg>`,
+      // Gedung perkantoran Lueng Bata
+      office: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="9" y="5" width="18" height="26" rx="2" fill="#1e293b" ${k}/><path d="M13 10h4M19 10h4M13 15h4M19 15h4M13 20h4M19 20h4" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/><rect x="15.5" y="25" width="5" height="6" fill="#ca8a04" ${k}/><path d="M4 31h28" stroke="#1f2722" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+      // Villa mewah asri Lampineung
+      villa: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M18 5 4 17h28Z" fill="#ca8a04" ${k}/><rect x="7" y="17" width="22" height="13" fill="#fef3c7" ${k}/><rect x="15" y="21" width="6" height="9" fill="#92400e" ${k}/><rect x="9.5" y="20.5" width="3.5" height="4" fill="#bae6fd" ${k}/><rect x="23" y="20.5" width="3.5" height="4" fill="#bae6fd" ${k}/></svg>`,
+      // Taman Putroe Phang / Neusu Jaya
+      park: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="12.5" cy="13.5" r="6.5" fill="#15803d" ${k}/><circle cx="23.5" cy="15" r="5.5" fill="#16a34a" ${k}/><rect x="11.2" y="20" width="2.6" height="9" fill="#7c4a2d" ${k}/><rect x="22.3" y="20.5" width="2.4" height="8.5" fill="#7c4a2d" ${k}/><path d="M3 29h30" stroke="#15803d" stroke-width="2.6" stroke-linecap="round"/></svg>`,
+      // Bundaran Simpang Lima: 5 jalur & tugu tengah
+      roundabout: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M18 3v30M3 18h30M7 7l22 22" stroke="#64748b" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.45"/><circle cx="18" cy="18" r="10.5" fill="#f8f4ea" stroke="#334155" stroke-width="3.5"/><circle cx="18" cy="18" r="4.8" fill="#15803d" ${k}/><circle cx="18" cy="18" r="1.8" fill="#facc15"/></svg>`,
+      // Kapal feri Pelabuhan Ulee Lheue
+      ferry: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M4 21h28l-3.5 7h-21Z" fill="#0369a1" ${k}/><rect x="8" y="13" width="20" height="8" rx="2" fill="#e0f2fe" ${k}/><rect x="15" y="7.5" width="6" height="5.5" rx="1" fill="#d97706" ${k}/><path d="M11 17h3M16.5 17h3M22 17h3" stroke="#0369a1" stroke-width="1.6" stroke-linecap="round"/><path d="M4 31.5c4.5-1.4 9 1.4 14 0s9.5-1.4 14 0" stroke="#38bdf8" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`,
+      // Terminal Bus Batoh
+      bus: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="5" y="8" width="26" height="17" rx="4" fill="#1e293b" ${k}/><rect x="8" y="11" width="20" height="7" rx="1.5" fill="#bae6fd" ${k}/><circle cx="11.5" cy="27" r="3" fill="#0f172a" ${k}/><circle cx="24.5" cy="27" r="3" fill="#0f172a" ${k}/><circle cx="11.5" cy="27" r="1.1" fill="#e2e8f0"/><circle cx="24.5" cy="27" r="1.1" fill="#e2e8f0"/><path d="M10 21h3M23 21h3" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+      // Trans Koetaradja
+      citybus: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="5" y="8" width="26" height="17" rx="4" fill="#0284c7" ${k}/><rect x="8" y="11" width="20" height="7" rx="1.5" fill="#e0f2fe" ${k}/><circle cx="11.5" cy="27" r="3" fill="#0f172a" ${k}/><circle cx="24.5" cy="27" r="3" fill="#0f172a" ${k}/><circle cx="11.5" cy="27" r="1.1" fill="#e2e8f0"/><circle cx="24.5" cy="27" r="1.1" fill="#e2e8f0"/><path d="M10 21h3M23 21h3" stroke="#fef08a" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+      // Bandara Sultan Iskandar Muda
+      plane: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="18" cy="18" r="13.5" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.2"/><path d="M18 5l3 9 9.5 3.2v2.8L21 18.4v6.2l3.5 2.5v2L18 27.6l-6.5 1.5v-2l3.5-2.5v-6.2L5.5 20v-2.8L15 14Z" fill="#0f172a" ${k}/></svg>`,
+      // PDAM Tirta Daroy
+      water: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M18 4c6.5 9.5 11 14 11 19a11 11 0 1 1-22 0c0-5 4.5-9.5 11-19Z" fill="#0284c7" ${k}/><path d="M13 23a5 5 0 0 0 5 5" fill="none" stroke="#bae6fd" stroke-width="2" stroke-linecap="round"/></svg>`,
+      // PLN Banda Aceh
+      bolt: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="18" cy="18" r="13.5" fill="#fef3c7" stroke="#ca8a04" stroke-width="1.2"/><path d="M19.5 4.5 8 19.5h8.5L14 31.5l14-16h-8.5Z" fill="#eab308" ${k}/></svg>`,
+      // Kartu Pemutihan
+      pemutihan: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="18" cy="18" r="13.5" fill="#ecfdf5" stroke="#1d5a44" stroke-width="1.8"/><path d="M18 6.5l3 6.8 7.4.8-5.5 4.8 1.7 7.2L18 22.3l-6.6 3.8 1.7-7.2-5.5-4.8 7.4-.8Z" fill="#d97706" ${k}/></svg>`,
+      // Kartu Penghitaman
+      penghitaman: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="18" cy="18" r="13.5" fill="#18181b" stroke="#dc2626" stroke-width="2"/><path d="M20.5 6 10 19.5h7L15 30l11-14h-7Z" fill="#ef4444" stroke="#fca5a5" stroke-width="0.9" stroke-linejoin="round"/></svg>`,
+      // Pajak Daerah / Kota
+      tax: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="18" cy="18" r="13" fill="#1e293b" stroke="#d97706" stroke-width="2.2"/><circle cx="18" cy="18" r="9.5" fill="none" stroke="#fde68a" stroke-width="0.9" stroke-dasharray="2 2"/><text x="18" y="22.5" text-anchor="middle" fill="#fde68a" font-size="13" font-weight="900">Rp</text></svg>`,
+      // Sudut Sabang (Pulau Weh)
+      sabang: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><path d="M18 5v14h10.5L18 5Z" fill="#f5d68a" ${k}/><path d="M16.5 8 8.5 19h8V8Z" fill="#bae6fd" ${k}/><path d="M4 21h28l-3.5 6h-21Z" fill="#fffaf0" ${k}/><path d="M4 30.5c4.5-1.6 9.5 1.6 14 0s9.5-1.6 14 0" stroke="#7dd3fc" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>`,
+      // Sudut Mulai
+      start: `<svg viewBox="0 0 36 36" width="${size}" height="${size}" fill="none" stroke="#b3261e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M31 18H6M15 8 5 18l10 10"/></svg>`,
+      // Sudut Penjara
+      jail: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><rect x="5" y="5" width="26" height="26" rx="2.5" fill="#f0a040" ${k}/><circle cx="18" cy="15" r="5" fill="#3a2a1c"/><path d="M9.5 31c0-6.5 3.8-9 8.5-9s8.5 2.5 8.5 9Z" fill="#3a2a1c"/><path d="M11.5 5v26M18 5v26M24.5 5v26" stroke="#2c3438" stroke-width="2.2"/></svg>`,
+      // Sudut Petak Bonus
+      bonus: `<svg viewBox="0 0 36 36" width="${size}" height="${size}"><circle cx="18" cy="18" r="14" fill="#fde68a" stroke="#b45309" stroke-width="1.3"/><path d="M18 6.5l3.3 6.8 7.6 1.1-5.5 5.3 1.3 7.5L18 23.6l-6.7 3.6 1.3-7.5-5.5-5.3 7.6-1.1Z" fill="#f59e0b" ${k}/></svg>`,
     };
     return map[art] || map.shophouse;
   }
@@ -1251,9 +1287,9 @@
     if (p.is_bot || confirm(question)) sendAction({ type: "kick_player", player_id: pid });
   }
 
-  // Bangunan berbentuk Rumoh Aceh: atap segitiga dan badan di atas tiang
-  const HOUSE_PIP = `<svg class="house-pip" viewBox="0 0 12 12" aria-hidden="true"><path class="posts" d="M2.8 8v3.6M6 8v3.6M9.2 8v3.6"/><path class="wall" d="M1.8 5.6h8.4v2.8H1.8Z"/><path class="roof" d="M6 .6 11.5 5.8H.5Z"/></svg>`;
-  const HOTEL_PIP = `<svg class="hotel-pip" viewBox="0 0 24 12" aria-hidden="true"><path class="posts" d="M3.6 8v3.6M7.8 8v3.6M12 8v3.6M16.2 8v3.6M20.4 8v3.6"/><path class="wall" d="M2.4 5.6h19.2v2.8H2.4Z"/><path class="roof" d="M4.6.6h14.8l4 5.2H.6Z"/></svg>`;
+  // Bangunan berbentuk Rumoh Aceh: atap segitiga berornamen dan badan di atas tiang
+  const HOUSE_PIP = `<svg class="house-pip" viewBox="0 0 14 14" aria-hidden="true"><path class="posts" d="M3.2 9.2v4.2M7 9.2v4.2M10.8 9.2v4.2"/><rect class="wall" x="2" y="6.4" width="10" height="3.2" rx="0.4"/><rect class="window" x="5.9" y="7.1" width="2.2" height="1.8" rx="0.3"/><path class="roof" d="M7 .8 13.4 6.6H.6Z"/><circle class="crest" cx="7" cy=".9" r=".8"/></svg>`;
+  const HOTEL_PIP = `<svg class="hotel-pip" viewBox="0 0 28 14" aria-hidden="true"><path class="posts" d="M4 9.6v4M9 9.6v4M14 9.6v4M19 9.6v4M24 9.6v4"/><rect class="wall" x="2.6" y="6.2" width="22.8" height="3.6" rx="0.5"/><path class="window" d="M6 7.1h2.4v1.8H6ZM10.4 7.1h2.4v1.8h-2.4ZM15.2 7.1h2.4v1.8h-2.4ZM19.6 7.1H22v1.8h-2.4Z"/><path class="roof" d="M4.8 1.2h18.4l4.2 5.2H.6Z"/><path class="roof-top" d="M9.5.4h9l1.8 2.2H7.7Z"/><circle class="crest" cx="14" cy="1.1" r="1"/></svg>`;
 
   const ownerSeal = (p) => `<span class="owner-seal" style="--c:${p.color}">${chessSvg(p.token_id, 18)}</span>`;
 
@@ -1303,8 +1339,16 @@
     }
 
     if (g) {
-      $("deckPemutihanCount").textContent = String(g.pemutihan_remaining ?? 17);
-      $("deckPenghitamanCount").textContent = String(g.penghitaman_remaining ?? 17);
+      const updateDeck = (elId, countId, remaining) => {
+        const count = Math.max(0, Number(remaining ?? 17));
+        $(countId).textContent = String(count);
+        const deckEl = $(elId);
+        deckEl.style.setProperty("--cards", (Math.min(17, count) / 17).toFixed(3));
+        deckEl.classList.toggle("deck-low", count > 0 && count <= 4);
+        deckEl.classList.toggle("deck-empty", count === 0);
+      };
+      updateDeck("deckPemutihanEl", "deckPemutihanCount", g.pemutihan_remaining);
+      updateDeck("deckPenghitamanEl", "deckPenghitamanCount", g.penghitaman_remaining);
     }
 
     const activePlayerPos =
@@ -1341,7 +1385,13 @@
       }[tile.kind];
 
       const owner = g && st.owner !== null && st.owner !== undefined ? g.players[st.owner] : null;
-      if (owner) el.title = `${tile.name}, milik ${owner.name}`;
+      if (owner) {
+        el.title = `${tile.name}, milik ${owner.name}`;
+        if (!corner) {
+          el.classList.add("is-owned");
+          el.style.setProperty("--owner-c", owner.color);
+        }
+      }
       const standing =
         g && g.phase.phase !== "lobby"
           ? g.players.filter((p) => !p.bankrupt && (state.displayedPos[p.id] ?? p.position) === tile.id)
@@ -1369,19 +1419,26 @@
               : HOUSE_PIP.repeat(st.houses || 0);
           bandHtml = `<div class="color-band" style="background:${GROUP_COLORS[tile.group] || "#888"}">${buildings}</div>`;
         }
-        const price =
-          tile.kind === "tax"
-            ? formatCompact(tile.amount)
-            : tile.price
-              ? formatCompact(tile.price)
-              : "Ambil kartu";
         const longWord = tile.name.split(" ").some((w) => w.length >= 10);
+        let bottomHtml;
+        if (owner && tile.price) {
+          const info = tileRentBadge(g, tile, st, owner);
+          bottomHtml = `<div class="tile-price is-rent tier-${info.tier}" title="Sewa saat ini">${info.label}</div>`;
+        } else {
+          const price =
+            tile.kind === "tax"
+              ? formatCompact(tile.amount)
+              : tile.price
+                ? formatCompact(tile.price)
+                : "Ambil kartu";
+          bottomHtml = `<div class="tile-price">${st.mortgaged ? "Digadai" : price}</div>`;
+        }
         el.innerHTML = `
           ${bandHtml}
           <div class="tile-inner">
             <div class="tile-name${longWord ? " long" : ""}">${esc(tile.name)}</div>
             ${middle}
-            <div class="tile-price">${st.mortgaged ? "Digadai" : price}</div>
+            ${bottomHtml}
           </div>`;
       }
 
@@ -1408,6 +1465,29 @@
     });
     // Strip mengikuti bidak yang melangkah petak demi petak
     renderTileStrip();
+  }
+
+  /** Lencana sewa aktif pada petak yang sudah terjual, menggantikan harga beli. */
+  function tileRentBadge(g, tile, st, owner) {
+    if (st.mortgaged) return { label: "Digadai", tier: "pawned" };
+    if (st.broken_road_turns > 0 || owner.mati_lampu_turns > 0) return { label: "Bebas", tier: "free" };
+    const active = (ids) => ids.filter((id) => g.tile_states[id].owner === owner.id && !g.tile_states[id].mortgaged).length;
+    if (tile.kind === "utility") {
+      return { label: `${active([12, 28]) >= 2 ? "100k" : "40k"}×d`, tier: "rent" };
+    }
+    let rent;
+    let isFullSet = false;
+    if (tile.kind === "transport") {
+      rent = [0, 250_000, 500_000, 1_000_000, 2_000_000][active([5, 15, 25, 35])];
+    } else if (st.houses > 0) {
+      rent = tile.rents[st.houses];
+    } else {
+      isFullSet = GROUP_TILES[tile.group].every((id) => g.tile_states[id].owner === owner.id);
+      rent = tile.rents[0] * (isFullSet ? 2 : 1);
+    }
+    if (st.double_rent_turns > 0) rent *= 2;
+    const tier = st.houses === 5 ? "hotel" : st.houses > 0 || st.double_rent_turns > 0 || isFullSet ? "built" : "rent";
+    return { label: formatCompact(rent), tier };
   }
 
   /** Sewa yang berlaku sekarang, mengikuti calculate_rent di server. */
@@ -1548,7 +1628,16 @@
   function renderPlayersList(g) {
     const ph = g.phase;
     const phone = isPhone();
+    const ranked = [...g.players].sort((a, b) => {
+      if (a.bankrupt !== b.bankrupt) return Number(a.bankrupt) - Number(b.bankrupt);
+      return calcNetWorth(g, b) - calcNetWorth(g, a) || b.cash - a.cash || a.id - b.id;
+    });
+    const rankOf = {};
+    ranked.forEach((p, idx) => {
+      rankOf[p.id] = idx + 1;
+    });
     const card = (p, asSheet) => {
+      const rank = rankOf[p.id];
       const cls = ["hud-player-card"];
       if (p.id === g.current_turn && !p.bankrupt) cls.push("active-turn");
       if (p.bankrupt) cls.push("bankrupt");
@@ -1576,7 +1665,7 @@
       return `
         <div class="${cls.join(" ")}" data-player-card-id="${p.id}">
           <div class="hud-p-top"${phone ? ` role="button" tabindex="0" aria-expanded="${state.openPlayerCard === p.id}" data-open-card="${p.id}"` : ""}>
-            ${avatar(p, 36)}
+            <div class="avatar-wrap">${avatar(p, 36)}<span class="rank-pill rank-${rank}" title="Peringkat #${rank}">#${rank}</span></div>
             <div class="hud-p-main">
               <div class="hud-p-name-row">
                 <span class="hud-p-name">${esc(p.name)}</span>
@@ -2410,8 +2499,10 @@
     const money = moment.amount
       ? `<div class="moment-money">${moment.amount > 0 ? "+" : ""}${formatRp(Math.abs(moment.amount))}</div>`
       : "";
+    const stampHtml = view.stamp ? `<span class="moment-stamp">${esc(view.stamp)}</span>` : "";
     $("momentSlot").innerHTML = `
-      <div class="moment look-${view.look}"${view.band ? ` style="--band:${view.band}"` : ""}>
+      <div class="moment look-${view.look}${view.stamp ? " has-stamp" : ""}"${view.band ? ` style="--band:${view.band}"` : ""}>
+        ${stampHtml}
         <div class="moment-art">${view.art}</div>
         <div class="moment-body">
           <div class="moment-kind">${esc(view.kind)}</div>
@@ -2470,7 +2561,15 @@
         };
       }
       case "bonus":
-        return { look: "bonus", kind: "Petak Bonus", title: "Rezeki Banda Aceh", text: `${who} mengambil seluruh pot`, art: icon("gift", 32), sound: playBonusChime };
+        return {
+          look: "bonus",
+          kind: "Petak Bonus",
+          title: "Rezeki Banda Aceh",
+          text: `${who} mengambil seluruh pot`,
+          art: icon("gift", 32),
+          stamp: (m.amount || 0) >= 2_000_000 ? "JACKPOT" : null,
+          sound: playBonusChime,
+        };
       case "sabang":
         return { look: "sabang", kind: "Pulau Weh", title: "Berlayar ke Sabang", text: `${who} bayar tiket kapal ke Pot Bonus`, art: tileArtSvg("sabang", 40), sound: playSabangHorn };
       case "jail":
@@ -2482,12 +2581,20 @@
           title: m.amount ? `${who} bayar parkir` : `Dompet ${who === "Kamu" ? "kamu" : who} kosong, diikhlaskan`,
           text: m.text,
           art: `<span class="parkir-sign">P</span>`,
+          stamp: "PARKIR!",
           sound: playWhistleSound,
         };
       case "buy":
         return { look: "deed", band, kind: "Terjual", title: tile.name, text: `${who} jadi pemiliknya`, art: tileArtSvg(tile.art, 40) };
       case "rent":
-        return { look: "deed", band, kind: `Sewa ${tile.name}`, title: `${who} bayar ${other === "Kamu" ? "kamu" : other}`, art: pawn };
+        return {
+          look: "deed",
+          band,
+          kind: `Sewa ${tile.name}`,
+          title: `${who} bayar ${other === "Kamu" ? "kamu" : other}`,
+          art: pawn,
+          stamp: Math.abs(m.amount || 0) >= 1_000_000 ? "SEWA BESAR" : null,
+        };
       case "auction":
         return { look: "deed", band, kind: "Lelang selesai", title: m.title, text: `${who} menang`, art: icon("gavel", 32) };
       case "set":
@@ -2498,11 +2605,12 @@
           title: m.title,
           text: `${who} bisa membangun rumah, sewa tanah kosongnya jadi 2 kali`,
           art: pawn,
+          stamp: "1 SET!",
           long: true,
           sound: playBonusChime,
         };
       case "hotel":
-        return { look: "set", band, kind: "Hotel berdiri", title: tile.name, text: `${who} punya sewa tertinggi di sini`, art: HOTEL_PIP, sound: playBonusChime };
+        return { look: "set", band, kind: "Hotel berdiri", title: tile.name, text: `${who} punya sewa tertinggi di sini`, art: HOTEL_PIP, stamp: "HOTEL", sound: playBonusChime };
       case "trade": {
         const deal = [...g.trades]
           .reverse()
@@ -2520,7 +2628,7 @@
         };
       }
       case "bankrupt":
-        return { look: "penghitaman", kind: `Ronde ${g.round_number}`, title: `${who} bangkrut`, text: "Semua propertinya disita Bank", art: pawn, long: true, sound: playLossSound };
+        return { look: "penghitaman", kind: `Ronde ${g.round_number}`, title: `${who} bangkrut`, text: "Semua propertinya disita Bank", art: pawn, stamp: "BANGKRUT", long: true, sound: playLossSound };
       default:
         return { look: "paper", kind: "", title: m.title, text: m.text, art: pawn };
     }
