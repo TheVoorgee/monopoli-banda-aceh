@@ -26,7 +26,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets --locked -- -D warnings
       - name: Cek sintaks JavaScript
-        run: node --check web/app.js
+        run: |
+          node --check web/app.js
+          node --check web/icons.js
 
   test:
     name: Test (${{ matrix.os }})

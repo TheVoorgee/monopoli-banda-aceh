@@ -297,9 +297,9 @@ impl Room {
         }
         p.autopilot = enabled;
         let text = if enabled {
-            format!("🤖 Giliran {} dijalankan otomatis untuk sementara.", p.name)
+            format!("Giliran {} dijalankan otomatis untuk sementara.", p.name)
         } else {
-            format!("🎮 {} kembali bermain sendiri.", p.name)
+            format!("{} kembali bermain sendiri.", p.name)
         };
         self.game.push_log("info", text);
         Ok(())
@@ -328,7 +328,7 @@ impl Room {
         self.game.host_id = new_host;
         let name = self.game.players[new_host].name.clone();
         self.game
-            .push_log("info", format!("👑 {name} sekarang menjadi host room."));
+            .push_log("info", format!("{name} sekarang menjadi host room."));
     }
 
     /// Satu langkah berkala: tangani pemain yang terputus, lalu jalankan giliran bot.

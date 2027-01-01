@@ -7,6 +7,7 @@
    cargo clippy --all-targets -- -D warnings
    cargo test
    node --check web/app.js
+   node --check web/icons.js
    ```
 3. Buka Pull Request ke `main` dan tunggu CI hijau.
 
@@ -22,6 +23,12 @@
 | `src/room.rs` | Room, token sesi, kick, autopilot, host, pembersihan room |
 | `src/main.rs` | HTTP + WebSocket |
 | `web/` | Antarmuka (di-embed ke binary, jadi build ulang setelah mengubahnya) |
+
+## Gaya tampilan
+- Warna kuat hanya untuk papan, kartu, dan warna pemain. Panel memakai token netral di awal `web/styles.css`; emas dipakai untuk tombol utama dan penanda giliran.
+- Jarak memakai kelipatan 4px. Ukuran di dalam papan memakai `cqw` (persen lebar papan) supaya ikut membesar dan mengecil.
+- Jangan memasang `overflow`, `filter`, atau `opacity` pada `.board-slab`, `.board-grid`, `.tile`, atau `.board-center`. Ketiganya meratakan elemen 3D di dalamnya.
+- Ikon berasal dari [Lucide](https://lucide.dev) (lisensi ISC) dan disimpan di `web/icons.js`, jadi jangan pakai emoji. Kolom `icon` di `src/cards.rs` berisi nama ikon dari file itu.
 
 ## Yang perlu dijaga
 - Semua aturan divalidasi di server. Klien hanya menampilkan state.
