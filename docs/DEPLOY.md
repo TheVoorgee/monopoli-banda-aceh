@@ -28,16 +28,20 @@ docker build -t monopoli-banda-aceh .
 docker save monopoli-banda-aceh | gzip | ssh USER@IP_VM 'gunzip | docker load'
 ```
 
-Di VM:
+Di VM, siapkan folder untuk menyimpan room lalu jalankan:
+```bash
+sudo install -d -o 1000 -g 1000 -m 700 /var/lib/monopoli/rooms
+```
 ```bash
 docker run -d --name monopoli --restart unless-stopped \
   --memory 256m --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -v /var/lib/monopoli/rooms:/data -e DATA_DIR=/data \
   -p 3000:3000 monopoli-banda-aceh
 ```
 ```bash
 curl http://localhost:3000/healthz
 ```
-Jawabannya `ok`. Game tidak menulis file apa pun, jadi kontainer boleh `--read-only`.
+Jawabannya `ok`. Game hanya menulis ke `DATA_DIR`, jadi sisa kontainer boleh `--read-only`. Folder itu harus bisa ditulis uid 1000; kalau tidak, game menolak menyala. Isinya termasuk token pemain, jadi jangan dibagikan. Tanpa `DATA_DIR`, room hilang saat server berhenti.
 
 ## Buka untuk teman di jaringan lain
 Tidak perlu port forwarding di router. Pasang NetBird di VM, lalu:
@@ -57,11 +61,11 @@ Alamatnya hilang saat perintah dihentikan. Untuk alamat tetap, pakai dashboard s
 ## Perbarui otomatis dari GitHub
 Setiap merge ke `main` yang lolos CI diterbitkan ke `ghcr.io/thevoorgee/monopoli-banda-aceh`. VM mengecek setiap 5 menit dan memasangnya sendiri:
 
-- Update ditunda selama masih ada room yang sedang dimainkan. Room berhenti menahan update setelah ditinggal semua pemain 10 menit, atau setelah 30 menit tidak ada pemain yang menekan apa pun walaupun tabnya terbuka. Kalau update datang setelah itu, permainannya hilang. Halaman depan menampilkan siapa yang sedang bermain, tanpa kode room.
-- Lobby yang ditinggal kosong otomatis dihapus setelah 3 menit, sedangkan room yang sedang bermain dihapus setelah 60 menit.
+- Update ditunda selama masih ada room yang sedang dimainkan. Room berhenti menahan update setelah ditinggal semua pemain 10 menit, atau setelah 30 menit tidak ada pemain yang menekan apa pun walaupun tabnya terbuka. Permainannya tersimpan, jadi bisa dilanjutkan setelah update: halaman yang masih terbuka menyambung sendiri. Halaman depan menampilkan siapa yang sedang bermain, tanpa kode room.
+- Lobby yang ditinggal kosong otomatis dihapus setelah 3 menit, permainan yang sudah selesai setelah 1 jam, dan permainan yang belum selesai setelah 24 jam.
 - Kalau versi baru gagal menyala, versi sebelumnya dijalankan lagi.
 
-Pasang sekali di VM, dari folder repo:
+Pasang sekali di VM, dari folder repo. Skripnya tidak ikut memperbarui diri, jadi ulangi langkah pertama kalau `deploy/monopoli-update` berubah:
 ```bash
 sudo install -m 755 deploy/monopoli-update /usr/local/bin/
 ```
@@ -109,6 +113,6 @@ Opsional: buat `/etc/default/monopoli-preview` dengan `ADMIN_PASSWORD=...` jika 
 ## Perbarui manual
 Kirim image baru seperti di bagian Pasang, lalu di VM:
 ```bash
-docker rm -f monopoli
+docker stop monopoli && docker rm monopoli
 ```
-Setelah itu ulangi `docker run`. Room hanya ada di memori, jadi perbarui saat tidak ada yang main.
+Setelah itu ulangi `docker run`. Pakai `docker stop`, bukan `docker rm -f`, supaya perubahan terakhir sempat tersimpan.

@@ -167,6 +167,9 @@
         } else {
           badges.push(`<span class="admin-pill muted">${r.online_count} online</span>`);
         }
+        if (r.spectator_count) {
+          badges.push(`<span class="admin-pill muted">${r.spectator_count} penonton</span>`);
+        }
 
         const playersHtml = r.players.length
           ? r.players

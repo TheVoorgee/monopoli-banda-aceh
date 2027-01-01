@@ -22,6 +22,7 @@
 | `src/story.rs` | Catatan untuk tampilan: momen di tengah papan, kekayaan per ronde, peringkat, gelar |
 | `src/bot.rs` | Keputusan Bot AI & autopilot, simulasi game penuh |
 | `src/room.rs` | Room, token sesi, kick, autopilot, host, pembersihan room |
+| `src/store.rs` | Menyimpan room ke disk. Field baru di `GameState` atau `SavedRoom` perlu `serde(default)` supaya simpanan lama tetap terbaca |
 | `src/main.rs` | HTTP + WebSocket |
 | `web/` | Antarmuka (di-embed ke binary, jadi build ulang setelah mengubahnya) |
 

@@ -18,6 +18,7 @@ impl DeckKind {
 
 /// Konfigurasi balancing terpusat untuk semua nominal & persentase sistem kartu.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CardConfig {
     // --- PEMUTIHAN ---
     pub rezeki_min: i64,

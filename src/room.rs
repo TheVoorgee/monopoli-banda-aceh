@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -8,16 +8,19 @@ use tokio::sync::{mpsc, Mutex, RwLock};
 use uuid::Uuid;
 
 use crate::bot;
-use crate::game::{GameState, TurnPhase};
+use crate::game::{sanitize_name, GameState, TurnPhase};
+use crate::store::{SavedGame, Store};
 
 /// Jeda sebelum pemain yang terputus digantikan autopilot (atau dikeluarkan dari lobby).
 const DISCONNECT_GRACE: Duration = Duration::from_secs(45);
 /// Lobby tanpa satu pun pemain terhubung cepat dibersihkan agar tidak menahan auto-update.
 const EMPTY_LOBBY_TTL: Duration = Duration::from_secs(3 * 60);
-/// Room yang sedang bermain tanpa satu pun pemain terhubung dihapus setelah selama ini.
-const EMPTY_ROOM_TTL: Duration = Duration::from_secs(60 * 60);
+/// Permainan yang belum selesai menunggu pemainnya kembali selama ini, lalu dihapus.
+const EMPTY_GAME_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Permainan yang sudah ada pemenangnya cukup disimpan sebentar untuk melihat hasilnya.
+const EMPTY_FINISHED_TTL: Duration = Duration::from_secs(60 * 60);
 /// Permainan yang ditinggal semua pemain berhenti menahan update setelah selama ini,
-/// walaupun room-nya sendiri masih disimpan sampai `EMPTY_ROOM_TTL`.
+/// walaupun room-nya sendiri masih disimpan sampai `EMPTY_GAME_TTL`.
 const AWAY_HOLD: Duration = Duration::from_secs(10 * 60);
 /// Sama, untuk tab yang masih terbuka tetapi tidak ada yang menekan apa pun.
 const IDLE_HOLD: Duration = Duration::from_secs(30 * 60);
@@ -28,6 +31,7 @@ const TURN_SECONDS: std::ops::RangeInclusive<u32> = 20..=600;
 /// Setelah waktunya habis sebanyak ini berturut-turut, pemain dianggap pergi.
 const TIMEOUTS_BEFORE_AUTOPILOT: u8 = 2;
 const MAX_ROOMS: usize = 500;
+const MAX_SPECTATORS: usize = 10;
 /// Reaksi cepat. Daftar yang sama ada di `web/app.js`; server menolak teks lain.
 pub const REACTIONS: [&str; 8] = [
     "Bayar!",
@@ -40,6 +44,8 @@ pub const REACTIONS: [&str; 8] = [
     "Mantap",
 ];
 const REACTION_COOLDOWN: Duration = Duration::from_secs(2);
+/// Warna nama penonton di obrolan, sengaja tidak mirip warna pemain mana pun.
+const SPECTATOR_COLOR: &str = "#a8a29e";
 
 const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -70,6 +76,11 @@ pub enum ClientMsg {
         player_id: usize,
     },
     LeaveRoom,
+    /// Penonton ikut bermain, selagi masih di lobby dan ada kursi kosong
+    TakeSeat,
+    KickSpectator {
+        spectator_id: u32,
+    },
     SetAutopilot {
         player_id: usize,
         enabled: bool,
@@ -137,20 +148,24 @@ pub enum ClientMsg {
 pub enum ServerMsg {
     Joined {
         room_code: String,
-        player_id: usize,
+        /// Tepat satu dari keduanya terisi
+        player_id: Option<usize>,
+        spectator_id: Option<u32>,
         token: String,
     },
     State {
         room_code: String,
         state: GameState,
         chat: Vec<ChatMessage>,
+        spectators: Vec<SpectatorView>,
         /// Sisa waktu untuk keputusan yang sedang ditunggu. Dikirim sebagai durasi karena jam
         /// tiap perangkat bisa berbeda.
         turn_ms_left: Option<u64>,
     },
     /// Balon sesaat di samping nama pemain. Tidak disimpan, jadi tidak ikut `State`.
     Reaction {
-        player_id: usize,
+        player_id: Option<usize>,
+        spectator_id: Option<u32>,
         text: String,
     },
     /// Klien sudah bukan anggota room lagi (dikeluarkan host atau room-nya sudah tidak ada).
@@ -199,12 +214,63 @@ pub struct AdminRoomSummary {
     pub online_count: usize,
     pub human_count: usize,
     pub bot_count: usize,
+    pub spectator_count: usize,
     pub empty_for_secs: Option<u64>,
     pub blocks_update: bool,
     pub players: Vec<AdminPlayerSummary>,
 }
 
 pub type ClientTx = mpsc::UnboundedSender<String>;
+
+/// Peran pemilik sebuah token di room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Member {
+    Player(usize),
+    Spectator(u32),
+}
+
+/// Orang yang masuk saat permainan berjalan atau kursinya habis. Ia melihat semuanya dan
+/// boleh mengobrol, tetapi tidak dihitung sebagai pemain: room tetap dijeda, dan update
+/// tetap jalan, kalau yang tersisa hanya penonton.
+struct Spectator {
+    id: u32,
+    name: String,
+    token: String,
+    client: Option<(Uuid, ClientTx)>,
+    left_at: Option<Instant>,
+    last_reaction: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SpectatorView {
+    pub id: u32,
+    pub name: String,
+    pub connected: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedSpectator {
+    id: u32,
+    name: String,
+    token: String,
+}
+
+/// Isi satu file simpanan. Field baru harus punya `serde(default)`, supaya room yang disimpan
+/// versi sebelumnya tetap bisa dilanjutkan.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SavedRoom {
+    pub code: String,
+    game: SavedGame,
+    tokens: HashMap<String, usize>,
+    spectators: Vec<SavedSpectator>,
+    next_spectator_id: u32,
+    chat: Vec<ChatMessage>,
+    next_chat_id: u64,
+    turn_seconds: Option<u64>,
+    /// Detik sejak 1970, karena `Instant` tidak berlaku lagi setelah server dimulai ulang
+    empty_since: Option<u64>,
+    last_played: u64,
+}
 
 /// Hitungan mundur untuk satu keputusan satu pemain.
 struct TurnTimer {
@@ -231,6 +297,10 @@ pub struct Room {
     /// Berapa kali berturut-turut pemain kehabisan waktu
     timeouts: HashMap<usize, u8>,
     last_reaction: HashMap<usize, Instant>,
+    spectators: Vec<Spectator>,
+    next_spectator_id: u32,
+    /// Ada perubahan yang belum ditulis ke disk
+    unsaved: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -261,11 +331,202 @@ impl Room {
             timer: None,
             timeouts: HashMap::new(),
             last_reaction: HashMap::new(),
+            spectators: Vec::new(),
+            next_spectator_id: 1,
+            unsaved: true,
         };
         (room, token)
     }
 
+    fn save(&self, now: Instant) -> SavedRoom {
+        let unix_now = unix_time();
+        let unix = |t: Instant| unix_now.saturating_sub(now.duration_since(t).as_secs());
+        SavedRoom {
+            code: self.code.clone(),
+            game: SavedGame::from(&self.game),
+            tokens: self.tokens.clone(),
+            spectators: self
+                .spectators
+                .iter()
+                .map(|s| SavedSpectator {
+                    id: s.id,
+                    name: s.name.clone(),
+                    token: s.token.clone(),
+                })
+                .collect(),
+            next_spectator_id: self.next_spectator_id,
+            chat: self.chat.clone(),
+            next_chat_id: self.next_chat_id,
+            turn_seconds: self.turn_limit.map(|t| t.as_secs()),
+            empty_since: self.empty_since.map(unix),
+            last_played: unix(self.last_played),
+        }
+    }
+
+    /// Room hasil pemulihan masih kosong: semua orang dianggap baru saja terputus,
+    /// dan permainannya lanjut begitu ada pemain yang tersambung lagi.
+    fn restore(saved: SavedRoom, now: Instant) -> Self {
+        let unix_now = unix_time();
+        // Jam monotonik bisa lebih muda dari umur room kalau mesinnya baru menyala
+        let instant = |unix: u64| {
+            now.checked_sub(Duration::from_secs(unix_now.saturating_sub(unix)))
+                .unwrap_or(now)
+        };
+        let mut game = GameState::from(saved.game);
+        let mut disconnected_at = HashMap::new();
+        for p in game.players.iter_mut().filter(|p| !p.is_bot) {
+            p.connected = false;
+            disconnected_at.insert(p.id, now);
+        }
+        Self {
+            code: saved.code,
+            game,
+            tokens: saved.tokens,
+            clients: HashMap::new(),
+            chat: saved.chat,
+            next_chat_id: saved.next_chat_id,
+            disconnected_at,
+            empty_since: Some(saved.empty_since.map_or(now, instant)),
+            last_played: instant(saved.last_played),
+            turn_limit: saved.turn_seconds.map(Duration::from_secs),
+            timer: None,
+            timeouts: HashMap::new(),
+            last_reaction: HashMap::new(),
+            spectators: saved
+                .spectators
+                .into_iter()
+                .map(|s| Spectator {
+                    id: s.id,
+                    name: s.name,
+                    token: s.token,
+                    client: None,
+                    left_at: Some(now),
+                    last_reaction: None,
+                })
+                .collect(),
+            next_spectator_id: saved.next_spectator_id,
+            unsaved: false,
+        }
+    }
+
+    pub fn member(&self, token: &str) -> Option<Member> {
+        self.player_id_for(token).map(Member::Player).or_else(|| {
+            self.spectators
+                .iter()
+                .find(|s| s.token == token)
+                .map(|s| Member::Spectator(s.id))
+        })
+    }
+
+    pub fn attach(&mut self, member: Member, conn_id: Uuid, tx: ClientTx) {
+        match member {
+            Member::Player(pid) => self.attach_client(pid, conn_id, tx),
+            Member::Spectator(id) => {
+                if let Some(s) = self.spectator_mut(id) {
+                    s.client = Some((conn_id, tx));
+                    s.left_at = None;
+                }
+            }
+        }
+    }
+
+    pub fn detach(&mut self, member: Member, conn_id: Uuid) {
+        match member {
+            Member::Player(pid) => self.detach_client(pid, conn_id),
+            Member::Spectator(id) => {
+                if let Some(s) = self.spectator_mut(id) {
+                    if s.client.as_ref().is_some_and(|(c, _)| *c == conn_id) {
+                        s.client = None;
+                        s.left_at = Some(Instant::now());
+                    }
+                }
+            }
+        }
+    }
+
+    fn spectator_mut(&mut self, id: u32) -> Option<&mut Spectator> {
+        self.spectators.iter_mut().find(|s| s.id == id)
+    }
+
+    fn add_spectator(&mut self, name: &str, token: String) -> Result<Member, String> {
+        if self.spectators.len() >= MAX_SPECTATORS {
+            return Err(format!(
+                "Room ini sudah penuh, termasuk {MAX_SPECTATORS} tempat penonton."
+            ));
+        }
+        let id = self.next_spectator_id;
+        self.next_spectator_id += 1;
+        self.spectators.push(Spectator {
+            id,
+            name: sanitize_name(name, &format!("Penonton {id}")),
+            token,
+            client: None,
+            left_at: None,
+            last_reaction: None,
+        });
+        Ok(Member::Spectator(id))
+    }
+
+    pub fn remove_spectator(&mut self, id: u32) {
+        self.spectators.retain(|s| s.id != id);
+    }
+
+    pub fn kick_spectator(&mut self, requester_id: usize, id: u32) -> Result<(), String> {
+        if requester_id != self.game.host_id {
+            return Err("Hanya host yang dapat mengeluarkan penonton.".into());
+        }
+        if let Some((_, tx)) = self.spectator_mut(id).and_then(|s| s.client.as_ref()) {
+            send(
+                tx,
+                &ServerMsg::Removed {
+                    message: "Kamu dikeluarkan dari room oleh host.".into(),
+                },
+            );
+        }
+        self.remove_spectator(id);
+        Ok(())
+    }
+
+    /// Tokennya tetap sama, jadi sambungan yang sedang terbuka langsung menjadi pemain.
+    pub fn take_seat(&mut self, id: u32) -> Result<(), String> {
+        let Some(idx) = self.spectators.iter().position(|s| s.id == id) else {
+            return Err("Penonton tidak ditemukan.".into());
+        };
+        let pid = self
+            .game
+            .add_player(self.spectators[idx].name.clone(), false)?;
+        let seated = self.spectators.remove(idx);
+        self.tokens.insert(seated.token.clone(), pid);
+        if let Some((conn_id, tx)) = seated.client {
+            send(
+                &tx,
+                &self.joined_msg(Member::Player(pid), seated.token),
+            );
+            self.attach_client(pid, conn_id, tx);
+        }
+        Ok(())
+    }
+
+    pub fn joined_msg(&self, member: Member, token: String) -> ServerMsg {
+        let (player_id, spectator_id) = match member {
+            Member::Player(pid) => (Some(pid), None),
+            Member::Spectator(id) => (None, Some(id)),
+        };
+        ServerMsg::Joined {
+            room_code: self.code.clone(),
+            player_id,
+            spectator_id,
+            token,
+        }
+    }
+
     pub fn attach_client(&mut self, player_id: usize, conn_id: Uuid, tx: ClientTx) {
+        if self.clients.is_empty() {
+            // Room baru dibuka lagi, mungkin setelah berjam-jam. Yang lain diberi waktu
+            // menyusul dari sekarang, bukan dari saat mereka terputus.
+            let now = Instant::now();
+            self.disconnected_at.values_mut().for_each(|since| *since = now);
+        }
         self.clients.insert(player_id, (conn_id, tx));
         self.disconnected_at.remove(&player_id);
         self.empty_since = None;
@@ -314,14 +575,7 @@ impl Room {
             .collect();
 
         for (token, pid) in &self.tokens {
-            self.send_to(
-                *pid,
-                &ServerMsg::Joined {
-                    room_code: self.code.clone(),
-                    player_id: *pid,
-                    token: token.clone(),
-                },
-            );
+            self.send_to(*pid, &self.joined_msg(Member::Player(*pid), token.clone()));
         }
         self.migrate_host_if_gone();
         Ok(())
@@ -393,17 +647,13 @@ impl Room {
         Ok(name)
     }
 
-    /// Menutup room paksa dari panel admin; semua klien terhubung diberi tahu.
-    pub fn admin_close(&mut self, reason: &str) -> usize {
-        let notified = self.clients.len();
-        let msg = ServerMsg::Removed {
+    /// Menutup room; semua klien terhubung diberi tahu alasannya.
+    pub fn close(&mut self, reason: &str) -> usize {
+        let notified = self.connections().count();
+        self.send_all(&ServerMsg::Removed {
             message: reason.to_string(),
-        };
-        if let Ok(json) = serde_json::to_string(&msg) {
-            for (_, tx) in self.clients.values() {
-                let _ = tx.send(json.clone());
-            }
-        }
+        });
+        self.spectators.clear();
         self.clients.clear();
         self.tokens.clear();
         self.disconnected_at.clear();
@@ -510,6 +760,7 @@ impl Room {
             online_count,
             human_count,
             bot_count,
+            spectator_count: self.spectators.len(),
             empty_for_secs: self
                 .empty_since
                 .map(|since| now.duration_since(since).as_secs()),
@@ -667,24 +918,31 @@ impl Room {
         if self.game.players.is_empty() {
             return TickOutcome::Expired;
         }
+        let before = self.spectators.len();
+        self.spectators.retain(|s| {
+            s.left_at
+                .is_none_or(|since| now.duration_since(since) < DISCONNECT_GRACE)
+        });
+        let mut changed = self.spectators.len() != before;
         if self.clients.is_empty() {
             // Permainan dijeda selama tidak ada yang menonton, jadi bot tidak menghabiskan game sendirian.
             self.timer = None;
             let since = *self.empty_since.get_or_insert(now);
-            let ttl = if matches!(self.game.phase, TurnPhase::Lobby) {
-                EMPTY_LOBBY_TTL
-            } else {
-                EMPTY_ROOM_TTL
+            let ttl = match self.game.phase {
+                TurnPhase::Lobby => EMPTY_LOBBY_TTL,
+                TurnPhase::Finished { .. } => EMPTY_FINISHED_TTL,
+                _ => EMPTY_GAME_TTL,
             };
             return if now.duration_since(since) >= ttl {
                 TickOutcome::Expired
+            } else if changed {
+                TickOutcome::Changed
             } else {
                 TickOutcome::Idle
             };
         }
         self.empty_since = None;
 
-        let mut changed = false;
         let overdue = |room: &Self| {
             room.disconnected_at
                 .iter()
@@ -716,18 +974,24 @@ impl Room {
         }
     }
 
-    pub fn add_chat(&mut self, player_id: usize, text: String) {
+    pub fn add_chat(&mut self, member: Member, text: String) {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             return;
         }
         let clean: String = trimmed.chars().take(180).collect();
-        let (sender, color) = self
-            .game
-            .players
-            .get(player_id)
-            .map(|p| (p.name.clone(), p.color.clone()))
-            .unwrap_or_else(|| ("Pemain".into(), "#059669".into()));
+        let (sender, color) = match member {
+            Member::Player(pid) => {
+                let p = &self.game.players[pid];
+                (p.name.clone(), p.color.clone())
+            }
+            Member::Spectator(id) => {
+                let Some(s) = self.spectator_mut(id) else {
+                    return;
+                };
+                (format!("{} (penonton)", s.name), SPECTATOR_COLOR.into())
+            }
+        };
         let msg = ChatMessage {
             id: self.next_chat_id,
             sender,
@@ -742,41 +1006,66 @@ impl Room {
         }
     }
 
-    /// Meneruskan reaksi ke semua pemain. Yang dikirim terlalu rapat atau di luar daftar diabaikan
+    /// Meneruskan reaksi ke semua orang di room. Yang dikirim terlalu rapat atau di luar daftar diabaikan
     /// tanpa pesan galat, karena tombolnya sendiri sudah menahan jeda yang sama.
-    pub fn react(&mut self, player_id: usize, text: &str, now: Instant) {
-        let too_soon = self
-            .last_reaction
-            .get(&player_id)
-            .is_some_and(|last| now.duration_since(*last) < REACTION_COOLDOWN);
-        if too_soon
+    pub fn react(&mut self, member: Member, text: &str, now: Instant) {
+        let last = match member {
+            Member::Player(pid) => self.last_reaction.get(&pid).copied(),
+            Member::Spectator(id) => self.spectator_mut(id).and_then(|s| s.last_reaction),
+        };
+        if last.is_some_and(|last| now.duration_since(last) < REACTION_COOLDOWN)
             || matches!(self.game.phase, TurnPhase::Lobby)
             || !REACTIONS.contains(&text)
         {
             return;
         }
-        self.last_reaction.insert(player_id, now);
+        let (player_id, spectator_id) = match member {
+            Member::Player(pid) => {
+                self.last_reaction.insert(pid, now);
+                (Some(pid), None)
+            }
+            Member::Spectator(id) => {
+                if let Some(s) = self.spectator_mut(id) {
+                    s.last_reaction = Some(now);
+                }
+                (None, Some(id))
+            }
+        };
         self.send_all(&ServerMsg::Reaction {
             player_id,
+            spectator_id,
             text: text.into(),
         });
     }
 
     fn send_to(&self, player_id: usize, msg: &ServerMsg) {
         if let Some((_, tx)) = self.clients.get(&player_id) {
-            if let Ok(json) = serde_json::to_string(msg) {
-                let _ = tx.send(json);
-            }
+            send(tx, msg);
         }
     }
 
+    fn connections(&self) -> impl Iterator<Item = &ClientTx> {
+        let watching = self.spectators.iter().filter_map(|s| s.client.as_ref());
+        self.clients.values().chain(watching).map(|(_, tx)| tx)
+    }
+
     pub fn broadcast_state(&mut self) {
+        self.unsaved = true;
         let now = Instant::now();
         self.sync_timer(now);
         let payload = ServerMsg::State {
             room_code: self.code.clone(),
             state: self.game.clone(),
             chat: self.chat.clone(),
+            spectators: self
+                .spectators
+                .iter()
+                .map(|s| SpectatorView {
+                    id: s.id,
+                    name: s.name.clone(),
+                    connected: s.client.is_some(),
+                })
+                .collect(),
             turn_ms_left: self
                 .timer
                 .as_ref()
@@ -787,20 +1076,86 @@ impl Room {
 
     fn send_all(&self, msg: &ServerMsg) {
         if let Ok(json) = serde_json::to_string(msg) {
-            for (_, tx) in self.clients.values() {
+            for tx in self.connections() {
                 let _ = tx.send(json.clone());
             }
         }
     }
 }
 
+fn send(tx: &ClientTx, msg: &ServerMsg) {
+    if let Ok(json) = serde_json::to_string(msg) {
+        let _ = tx.send(json);
+    }
+}
+
+fn unix_time() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+type Rooms = HashMap<String, Arc<Mutex<Room>>>;
+
 #[derive(Clone, Default)]
 pub struct RoomManager {
-    pub rooms: Arc<RwLock<HashMap<String, Arc<Mutex<Room>>>>>,
+    pub rooms: Arc<RwLock<Rooms>>,
     maintenance: Arc<RwLock<Option<String>>>,
+    store: Arc<Store>,
 }
 
 impl RoomManager {
+    /// Manajer yang menyimpan room ke `store`, dimulai dengan room yang tersimpan di sana.
+    pub async fn with_store(store: Store) -> Self {
+        let now = Instant::now();
+        let saved = store.load_all();
+        let manager = Self {
+            store: Arc::new(store),
+            ..Self::default()
+        };
+        for room in saved {
+            let code = room.code.clone();
+            let room = Arc::new(Mutex::new(Room::restore(room, now)));
+            manager.rooms.write().await.insert(code.clone(), room.clone());
+            manager.spawn_room_runner(code, room);
+        }
+        manager
+    }
+
+    /// Menulis room kalau ada yang berubah dan room-nya belum ditutup.
+    async fn save_room(&self, code: &str) {
+        if !self.store.is_enabled() {
+            return;
+        }
+        let _writing = self.store.writing.lock().await;
+        let Some(room) = self.rooms.read().await.get(code).cloned() else {
+            return;
+        };
+        let saved = {
+            let mut r = room.lock().await;
+            if !std::mem::take(&mut r.unsaved) {
+                return;
+            }
+            r.save(Instant::now())
+        };
+        self.store.write(&saved);
+    }
+
+    /// Dipanggil sebelum server berhenti.
+    pub async fn save_all(&self) {
+        let codes: Vec<String> = self.rooms.read().await.keys().cloned().collect();
+        for code in codes {
+            self.save_room(&code).await;
+        }
+    }
+
+    async fn forget_room(&self, code: &str) -> Option<Arc<Mutex<Room>>> {
+        let _writing = self.store.writing.lock().await;
+        let removed = self.rooms.write().await.remove(code);
+        self.store.delete(code);
+        removed
+    }
+
     pub async fn maintenance_status(&self) -> Option<String> {
         self.maintenance.read().await.clone()
     }
@@ -862,7 +1217,7 @@ impl RoomManager {
         token_opt: Option<String>,
         conn_id: Uuid,
         tx: ClientTx,
-    ) -> Result<(String, usize, String, Arc<Mutex<Room>>), String> {
+    ) -> Result<(Member, String, Arc<Mutex<Room>>), String> {
         let normalized = room_code.trim().to_uppercase();
         let arc_room = {
             let rooms = self.rooms.read().await;
@@ -875,18 +1230,24 @@ impl RoomManager {
         let mut room = arc_room.lock().await;
         // Cek reconnect dengan token
         if let Some(tok) = token_opt {
-            if let Some(pid) = room.player_id_for(&tok) {
-                room.attach_client(pid, conn_id, tx);
-                return Ok((normalized, pid, tok, arc_room.clone()));
+            if let Some(member) = room.member(&tok) {
+                room.attach(member, conn_id, tx);
+                return Ok((member, tok, arc_room.clone()));
             }
         }
 
-        // Pemain baru bergabung
-        let pid = room.game.add_player(name, false)?;
         let token = Uuid::new_v4().to_string();
-        room.tokens.insert(token.clone(), pid);
-        room.attach_client(pid, conn_id, tx);
-        Ok((normalized, pid, token, arc_room.clone()))
+        let seat_open = matches!(room.game.phase, TurnPhase::Lobby)
+            && room.game.players.len() < room.game.max_players;
+        let member = if seat_open {
+            let pid = room.game.add_player(name, false)?;
+            room.tokens.insert(token.clone(), pid);
+            Member::Player(pid)
+        } else {
+            room.add_spectator(&name, token.clone())?
+        };
+        room.attach(member, conn_id, tx);
+        Ok((member, token, arc_room.clone()))
     }
 
     /// Banyaknya room yang sedang dimainkan, jadi update harus menunggu.
@@ -918,7 +1279,7 @@ impl RoomManager {
         let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
         let mut total = 0;
         for room in rooms {
-            total += room.lock().await.clients.len();
+            total += room.lock().await.connections().count();
         }
         total
     }
@@ -963,7 +1324,7 @@ impl RoomManager {
             (name, empty_lobby)
         };
         if remove_empty_room {
-            self.rooms.write().await.remove(&code);
+            self.forget_room(&code).await;
         }
         Ok(kicked_name)
     }
@@ -975,16 +1336,14 @@ impl RoomManager {
     ) -> Result<usize, String> {
         let code = room_code.trim().to_uppercase();
         let arc_room = self
-            .rooms
-            .write()
+            .forget_room(&code)
             .await
-            .remove(&code)
             .ok_or_else(|| format!("Room '{code}' tidak ditemukan."))?;
         let msg = reason
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Room ditutup oleh admin (persiapan pembaruan server).".into());
-        let notified = arc_room.lock().await.admin_close(&msg);
+        let notified = arc_room.lock().await.close(&msg);
         Ok(notified)
     }
 
@@ -1006,12 +1365,9 @@ impl RoomManager {
             }
         }
         let mut removed = 0;
-        let mut map = self.rooms.write().await;
         for (code, room) in to_remove {
-            if map.remove(&code).is_some() {
-                room.lock()
-                    .await
-                    .admin_close("Room dibersihkan oleh admin.");
+            if self.forget_room(&code).await.is_some() {
+                room.lock().await.close("Room dibersihkan oleh admin.");
                 removed += 1;
             }
         }
@@ -1033,12 +1389,12 @@ impl RoomManager {
     }
 
     fn spawn_room_runner(&self, code: String, room: Arc<Mutex<Room>>) {
-        let rooms = self.rooms.clone();
+        let manager = self.clone();
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(ROOM_TICK).await;
-                if !rooms.read().await.contains_key(&code) {
-                    break;
+                if !manager.rooms.read().await.contains_key(&code) {
+                    return;
                 }
                 let mut r = room.lock().await;
                 match r.tick(Instant::now()) {
@@ -1046,8 +1402,13 @@ impl RoomManager {
                     TickOutcome::Changed => r.broadcast_state(),
                     TickOutcome::Expired => break,
                 }
+                drop(r);
+                manager.save_room(&code).await;
             }
-            rooms.write().await.remove(&code);
+            manager.forget_room(&code).await;
+            room.lock()
+                .await
+                .close("Room ditutup karena sudah lama ditinggal pemainnya.");
             tracing::info!("room {code} dihapus karena kosong");
         });
     }
@@ -1252,7 +1613,7 @@ mod tests {
         let now = Instant::now();
         let mut heard = |room: &mut Room, text: &str, at: Instant| {
             while seats[1].rx.try_recv().is_ok() {}
-            room.react(0, text, at);
+            room.react(Member::Player(0), text, at);
             seats[1].rx.try_recv().is_ok()
         };
         assert!(!heard(&mut room, "Mantap", now), "belum ada di lobby");
@@ -1288,7 +1649,193 @@ mod tests {
         assert_eq!(room.tick(start), TickOutcome::Idle);
         assert_eq!(room.tick(start + DISCONNECT_GRACE * 2), TickOutcome::Idle);
         assert!(room.game.last_dice.is_none(), "game dijeda saat kosong");
-        assert_eq!(room.tick(start + EMPTY_ROOM_TTL), TickOutcome::Expired);
+        assert_eq!(room.tick(start + EMPTY_GAME_TTL), TickOutcome::Expired);
+    }
+
+    /// Simpan ke JSON lalu baca lagi, seperti saat server dimulai ulang.
+    fn restarted(room: &Room, now: Instant) -> Room {
+        let json = serde_json::to_string(&room.save(now)).unwrap();
+        Room::restore(serde_json::from_str(&json).unwrap(), now)
+    }
+
+    #[test]
+    fn restored_game_waits_for_a_player_then_continues() {
+        let (mut room, seats) = room_with(1);
+        let bot = room.game.add_player("Bot".into(), true).unwrap();
+        room.start(0, None, Some(60)).unwrap();
+        room.add_chat(Member::Player(1), "sebentar ya".into());
+        room.game.current_turn = bot;
+
+        let now = Instant::now();
+        let mut back = restarted(&room, now);
+        assert!(back.blocks_update(now), "pemainnya sempat kembali");
+        assert!(!back.blocks_update(now + AWAY_HOLD));
+        assert_eq!(back.tick(now), TickOutcome::Idle, "bot tidak jalan sendirian");
+        assert_eq!(back.game.players[0].cash, room.game.players[0].cash);
+        assert_eq!(back.chat[0].text, "sebentar ya");
+        assert_eq!(back.turn_limit, Some(Duration::from_secs(60)));
+        assert!(!back.game.players[0].connected);
+
+        assert_eq!(back.member(&seats[1].token), Some(Member::Player(1)));
+        let _friend = seat(&mut back, 1, seats[1].token.clone());
+        assert_eq!(back.tick(Instant::now()), TickOutcome::Changed, "giliran bot jalan lagi");
+        assert_eq!(back.game.host_id, 0, "host masih diberi waktu menyusul");
+        back.tick(after_grace());
+        assert!(back.game.players[0].autopilot);
+        assert_eq!(back.game.host_id, 1);
+    }
+
+    #[test]
+    fn restarting_does_not_extend_the_24_hours() {
+        let (mut room, seats) = room_with(0);
+        room.game.add_player("Bot".into(), true).unwrap();
+        room.game.start_game(0).unwrap();
+        room.detach_client(0, seats[0].conn);
+        let left = Instant::now();
+        room.tick(left);
+        let later = left + EMPTY_GAME_TTL - Duration::from_secs(60);
+        let mut back = restarted(&room, later);
+        // Laptop yang baru menyala belum punya jam monotonik sejauh itu, jadi waktu kosongnya diulang
+        if later.checked_sub(EMPTY_GAME_TTL).is_some() {
+            assert_eq!(back.tick(later), TickOutcome::Idle);
+            assert_eq!(back.tick(later + Duration::from_secs(61)), TickOutcome::Expired);
+        }
+    }
+
+    /// Room yang disimpan versi pertama harus tetap bisa dilanjutkan. Kalau test ini gagal,
+    /// beri field barunya `serde(default)`; jangan mengganti berkasnya.
+    #[test]
+    fn room_saved_by_the_first_version_still_loads() {
+        let saved: SavedRoom =
+            serde_json::from_str(include_str!("testdata/room-v1.json")).unwrap();
+        let mut room = Room::restore(saved, Instant::now());
+        assert_eq!(room.code, "TEST1");
+        assert_eq!(room.game.players.len(), 4);
+        let _host = seat(&mut room, 0, "token-host".into());
+        for _ in 0..200 {
+            room.tick(after_grace());
+        }
+        assert!(room.game.round_number > 0);
+    }
+
+    fn watch(room: &mut Room, name: &str) -> Result<(u32, mpsc::UnboundedReceiver<String>), String> {
+        let token = Uuid::new_v4().to_string();
+        let member = room.add_spectator(name, token)?;
+        let (tx, rx) = mpsc::unbounded_channel();
+        room.attach(member, Uuid::new_v4(), tx);
+        match member {
+            Member::Spectator(id) => Ok((id, rx)),
+            Member::Player(_) => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn spectators_watch_and_talk_but_hold_no_seat() {
+        let (mut room, mut seats) = room_with(1);
+        room.start(0, None, None).unwrap();
+        let (id, mut rx) = watch(&mut room, "  Cut  ").unwrap();
+        room.broadcast_state();
+        let state = rx.try_recv().unwrap();
+        assert!(state.contains(r#""spectators":[{"id":1,"name":"Cut","connected":true}]"#));
+        assert!(!state.contains(&seats[0].token), "token orang lain tidak bocor");
+
+        room.add_chat(Member::Spectator(id), "semangat".into());
+        assert_eq!(room.chat[0].sender, "Cut (penonton)");
+        while seats[0].rx.try_recv().is_ok() {}
+        let now = Instant::now();
+        room.react(Member::Spectator(id), "Mantap", now);
+        room.react(Member::Spectator(id), "Apes", now);
+        assert!(seats[0].rx.try_recv().unwrap().contains(r#""spectator_id":1"#));
+        assert!(seats[0].rx.try_recv().is_err(), "jeda reaksi berlaku juga untuk penonton");
+        assert!(room.take_seat(id).is_err(), "kursi tidak bisa diambil di tengah game");
+
+        // Tinggal penonton: permainan dijeda dan tidak menahan update
+        for (pid, s) in seats.iter().enumerate() {
+            room.detach_client(pid, s.conn);
+        }
+        assert_eq!(room.tick(now), TickOutcome::Idle);
+        assert!(!room.blocks_update(now + AWAY_HOLD * 2));
+    }
+
+    #[test]
+    fn spectator_places_are_limited_and_freed() {
+        let (mut room, _seats) = room_with(1);
+        room.start(0, None, None).unwrap();
+        let mut watching: Vec<_> = (0..MAX_SPECTATORS)
+            .map(|i| watch(&mut room, &format!("P{i}")).unwrap())
+            .collect();
+        assert!(watch(&mut room, "Telat").is_err());
+
+        assert!(room.kick_spectator(1, watching[0].0).is_err(), "hanya host");
+        room.kick_spectator(0, watching[0].0).unwrap();
+        assert!(watching[0].1.try_recv().unwrap().contains("removed"));
+        watch(&mut room, "Telat").unwrap();
+
+        let (conn, _) = room.spectators[0].client.clone().unwrap();
+        let gone = Member::Spectator(room.spectators[0].id);
+        room.detach(gone, conn);
+        room.tick(Instant::now());
+        assert_eq!(room.spectators.len(), MAX_SPECTATORS, "sempat menyambung lagi");
+        assert_eq!(room.tick(after_grace()), TickOutcome::Changed);
+        assert_eq!(room.spectators.len(), MAX_SPECTATORS - 1);
+    }
+
+    #[test]
+    fn spectator_can_take_a_free_seat_for_the_rematch() {
+        let (mut room, mut seats) = room_with(1);
+        room.start(0, None, None).unwrap();
+        let (id, mut rx) = watch(&mut room, "Cut").unwrap();
+        let token = room.spectators[0].token.clone();
+        room.leave(1).unwrap();
+        room.game.phase = TurnPhase::Finished {
+            winner_id: 0,
+            reason: crate::game::FinishReason::LastStanding,
+        };
+        room.rematch(0).unwrap();
+        room.take_seat(id).unwrap();
+        assert!(room.spectators.is_empty());
+        let Some(Member::Player(pid)) = room.member(&token) else {
+            panic!("token penonton menjadi token pemain")
+        };
+        assert_eq!(room.game.players[pid].name, "Cut");
+        assert!(room.game.players[pid].connected);
+        let joined = rx.try_recv().unwrap();
+        assert!(joined.contains(&format!(r#""player_id":{pid},"spectator_id":null"#)));
+        while seats[0].rx.try_recv().is_ok() {}
+    }
+
+    #[tokio::test]
+    async fn rooms_survive_a_server_restart_until_they_are_closed() {
+        let dir = std::env::temp_dir().join(format!("monopoli-test-{}", Uuid::new_v4()));
+        let files = || std::fs::read_dir(&dir).unwrap().count();
+        let first = RoomManager::with_store(Store::open(&dir).unwrap()).await;
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (code, _, token, room) = first
+            .create_room("Rafi".into(), 3, Uuid::new_v4(), tx)
+            .await
+            .unwrap();
+        {
+            let mut r = room.lock().await;
+            r.game.add_player("Cut AI".into(), true).unwrap();
+            r.game.start_game(0).unwrap();
+            r.broadcast_state();
+        }
+        first.save_all().await;
+        first.rooms.write().await.clear();
+        std::fs::write(dir.join("RUSAK.json"), "{").unwrap();
+
+        let second = RoomManager::with_store(Store::open(&dir).unwrap()).await;
+        assert_eq!(second.rooms.read().await.len(), 1, "file rusak tidak menggagalkan yang lain");
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (member, _, _) = second
+            .join_room(&code, "x".into(), Some(token), Uuid::new_v4(), tx)
+            .await
+            .unwrap();
+        assert_eq!(member, Member::Player(0));
+        assert_eq!(files(), 2);
+        second.admin_close_room(&code, None).await.unwrap();
+        assert_eq!(files(), 1, "room yang ditutup tidak hidup lagi");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
