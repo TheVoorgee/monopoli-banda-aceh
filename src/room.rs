@@ -74,6 +74,9 @@ pub enum ClientMsg {
     AddBot {
         name: Option<String>,
     },
+    SelectToken {
+        token_id: String,
+    },
     KickPlayer {
         player_id: usize,
     },
@@ -92,6 +95,9 @@ pub enum ClientMsg {
         rounds: Option<u32>,
         /// `None` = tanpa batas waktu
         turn_seconds: Option<u32>,
+        /// `true` = tiap pemain langsung dapat 2 tanah acak dan bebas putaran pertama
+        #[serde(default)]
+        fast_start: bool,
     },
     Rematch,
     RollDice,
@@ -132,6 +138,8 @@ pub enum ClientMsg {
         request_cash: i64,
         request_tiles: Vec<usize>,
         request_jail_cards: u8,
+        #[serde(default)]
+        replaces_trade_id: Option<u64>,
     },
     RespondTrade {
         trade_id: u64,
@@ -819,6 +827,7 @@ impl Room {
         requester_id: usize,
         rounds: Option<u32>,
         turn_seconds: Option<u32>,
+        fast_start: bool,
     ) -> Result<(), String> {
         if turn_seconds.is_some_and(|s| !TURN_SECONDS.contains(&s)) {
             return Err(format!(
@@ -828,6 +837,7 @@ impl Room {
             ));
         }
         self.game.set_round_limit(requester_id, rounds)?;
+        self.game.set_fast_start(requester_id, fast_start)?;
         self.game.start_game(requester_id)?;
         self.turn_limit = turn_seconds.map(|s| Duration::from_secs(s.into()));
         self.timeouts.clear();
@@ -1640,7 +1650,7 @@ mod tests {
             seats[1].rx.try_recv().is_ok()
         };
         assert!(!heard(&mut room, "Mantap", now), "belum ada di lobby");
-        room.start(0, None, None).unwrap();
+        room.start(0, None, None, false).unwrap();
         assert!(heard(&mut room, "Mantap", now));
         assert!(!heard(&mut room, "Apes", now + Duration::from_millis(500)));
         assert!(heard(&mut room, "Apes", now + REACTION_COOLDOWN));
@@ -1685,7 +1695,7 @@ mod tests {
     fn restored_game_waits_for_a_player_then_continues() {
         let (mut room, seats) = room_with(1);
         let bot = room.game.add_player("Bot".into(), true).unwrap();
-        room.start(0, None, Some(60)).unwrap();
+        room.start(0, None, Some(60), false).unwrap();
         room.add_chat(Member::Player(1), "sebentar ya".into(), Instant::now())
             .unwrap();
         room.game.current_turn = bot;
@@ -1756,7 +1766,7 @@ mod tests {
     #[test]
     fn chat_messages_are_rate_limited_for_players_and_spectators() {
         let (mut room, _) = room_with(1);
-        room.start(0, None, None).unwrap();
+        room.start(0, None, None, false).unwrap();
         let (sid, _) = watch(&mut room, "Cut").unwrap();
         let now = Instant::now();
 
@@ -1798,7 +1808,7 @@ mod tests {
     #[test]
     fn spectators_watch_and_talk_but_hold_no_seat() {
         let (mut room, mut seats) = room_with(1);
-        room.start(0, None, None).unwrap();
+        room.start(0, None, None, false).unwrap();
         let (id, mut rx) = watch(&mut room, "  Cut  ").unwrap();
         room.broadcast_state();
         let state = rx.try_recv().unwrap();
@@ -1827,7 +1837,7 @@ mod tests {
     #[test]
     fn spectator_places_are_limited_and_freed() {
         let (mut room, _seats) = room_with(1);
-        room.start(0, None, None).unwrap();
+        room.start(0, None, None, false).unwrap();
         let mut watching: Vec<_> = (0..MAX_SPECTATORS)
             .map(|i| watch(&mut room, &format!("P{i}")).unwrap())
             .collect();
@@ -1850,7 +1860,7 @@ mod tests {
     #[test]
     fn spectator_can_take_a_free_seat_for_the_rematch() {
         let (mut room, mut seats) = room_with(1);
-        room.start(0, None, None).unwrap();
+        room.start(0, None, None, false).unwrap();
         let (id, mut rx) = watch(&mut room, "Cut").unwrap();
         let token = room.spectators[0].token.clone();
         room.leave(1).unwrap();
@@ -1929,7 +1939,7 @@ mod tests {
     }
     fn playing_with_timer() -> (Room, Vec<Seat>) {
         let (mut room, seats) = room_with(1);
-        room.start(0, None, Some(60)).unwrap();
+        room.start(0, None, Some(60), false).unwrap();
         (room, seats)
     }
 
@@ -1982,11 +1992,11 @@ mod tests {
     #[test]
     fn start_rejects_bad_options_without_starting() {
         let (mut room, _seats) = room_with(1);
-        assert!(room.start(0, None, Some(1)).is_err());
-        assert!(room.start(0, Some(1), None).is_err());
-        assert!(room.start(1, None, None).is_err());
+        assert!(room.start(0, None, Some(1), false).is_err());
+        assert!(room.start(0, Some(1), None, false).is_err());
+        assert!(room.start(1, None, None, false).is_err());
         assert!(matches!(room.game.phase, TurnPhase::Lobby));
-        room.start(0, None, None).unwrap();
+        room.start(0, None, None, false).unwrap();
         room.sync_timer(Instant::now());
         assert!(room.timer.is_none(), "tanpa batas waktu tidak ada hitungan");
     }

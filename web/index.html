@@ -108,6 +108,11 @@
           <input id="inviteUrlInput" type="text" readonly class="invite-input" aria-label="Link undangan" />
         </div>
 
+        <div id="lobbyTokenField" class="field hidden">
+          <span class="field-label">Bidakmu</span>
+          <div id="lobbyTokenPicker" class="token-picker" role="group" aria-label="Pilih bidak"></div>
+        </div>
+
         <div class="field">
           <div class="section-row">
             <span class="field-label">Pemain <span class="count"><span id="lobbyPlayerCount">0</span> dari <span id="lobbyMaxPlayers">4</span></span></span>
@@ -360,6 +365,15 @@
           <label class="seg"><input type="radio" name="rounds" value="35" />35 ronde</label>
           <label class="seg"><input type="radio" name="rounds" value="50" />50 ronde</label>
         </div>
+
+        <fieldset class="field">
+          <legend class="field-label">Awal permainan</legend>
+          <div class="segmented" role="radiogroup" aria-label="Awal permainan">
+            <label class="seg"><input type="radio" name="startStyle" value="classic" checked />Klasik</label>
+            <label class="seg"><input type="radio" name="startStyle" value="fast" />Mulai cepat</label>
+          </div>
+          <p class="muted-xs" id="startStyleHint">Wajib 1 putaran dulu sebelum membeli tanah</p>
+        </fieldset>
 
         <fieldset class="field">
           <legend class="field-label">Waktu untuk tiap keputusan</legend>

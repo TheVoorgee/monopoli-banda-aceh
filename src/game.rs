@@ -29,7 +29,7 @@ pub const TOKEN_PRESETS: [(&str, &str, &str); 6] = [
     ("rook", "Benteng Catur", "#0284c7"),
     ("bishop", "Gajah Catur", "#dc2626"),
     ("knight", "Kuda Catur", "#7c3aed"),
-    ("pawn", "Pion Catur", "#ea580c"),
+    ("pawn", "Pion Catur", "#db2777"),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -298,6 +298,9 @@ pub struct GameState {
     pub round_number: u32,
     /// `None` = main sampai semua lawan bangkrut
     pub round_limit: Option<u32>,
+    /// Mulai cepat: tiap pemain dapat 2 tanah acak dan langsung boleh membeli tanah
+    #[serde(default)]
+    pub fast_start: bool,
     pub summary: Option<GameSummary>,
     /// Kekayaan semua pemain di awal permainan dan di akhir tiap ronde
     #[serde(skip)]
@@ -367,6 +370,7 @@ impl GameState {
             turn_number: 0,
             round_number: 0,
             round_limit: None,
+            fast_start: false,
             summary: None,
             worth_history: Vec::new(),
             bankruptcies: Vec::new(),
@@ -474,6 +478,14 @@ impl GameState {
         }
     }
 
+    fn next_free_token_preset(&self) -> (&'static str, &'static str, &'static str) {
+        TOKEN_PRESETS
+            .iter()
+            .copied()
+            .find(|(tid, _, _)| !self.players.iter().any(|p| p.token_id == *tid))
+            .unwrap_or(TOKEN_PRESETS[self.players.len() % TOKEN_PRESETS.len()])
+    }
+
     pub fn add_player(&mut self, name: String, is_bot: bool) -> Result<usize, String> {
         if !matches!(self.phase, TurnPhase::Lobby) {
             return Err("Permainan sudah dimulai, tidak bisa menambah pemain baru.".into());
@@ -491,10 +503,43 @@ impl GameState {
             format!("Pemain {}", id + 1)
         };
         let clean = sanitize_name(&name, &fallback);
-        self.players.push(Player::new(id, clean.clone(), is_bot));
+        let (tid, tlabel, col) = self.next_free_token_preset();
+        let mut player = Player::new(id, clean.clone(), is_bot);
+        player.token_id = tid.into();
+        player.token_label = tlabel.into();
+        player.color = col.into();
+        self.players.push(player);
         let tag = if is_bot { " (Bot AI)" } else { "" };
         self.push_log("info", format!("{clean}{tag} bergabung ke room."));
         Ok(id)
+    }
+
+    pub fn select_token(&mut self, player_id: usize, token_id: &str) -> Result<(), String> {
+        if !matches!(self.phase, TurnPhase::Lobby) {
+            return Err("Bidak hanya bisa diganti di lobby sebelum permainan dimulai.".into());
+        }
+        if player_id >= self.players.len() {
+            return Err("Pemain tidak ditemukan.".into());
+        }
+        let Some(&(tid, tlabel, col)) = TOKEN_PRESETS.iter().find(|(id, _, _)| *id == token_id)
+        else {
+            return Err("Bidak tidak dikenal.".into());
+        };
+        if self.players[player_id].token_id == tid {
+            return Ok(());
+        }
+        if self
+            .players
+            .iter()
+            .any(|p| p.id != player_id && p.token_id == tid)
+        {
+            return Err("Bidak ini sudah dipakai pemain lain.".into());
+        }
+        let p = &mut self.players[player_id];
+        p.token_id = tid.into();
+        p.token_label = tlabel.into();
+        p.color = col.into();
+        Ok(())
     }
 
     /// Mengeluarkan pemain (manusia atau bot) dari lobby.
@@ -510,11 +555,7 @@ impl GameState {
         }
         let removed = self.players.remove(player_id);
         for (idx, pl) in self.players.iter_mut().enumerate() {
-            let (tid, tlabel, col) = TOKEN_PRESETS[idx % TOKEN_PRESETS.len()];
             pl.id = idx;
-            pl.token_id = tid.into();
-            pl.token_label = tlabel.into();
-            pl.color = col.into();
         }
         if self.host_id > player_id {
             self.host_id -= 1;
@@ -539,6 +580,17 @@ impl GameState {
         Ok(())
     }
 
+    pub fn set_fast_start(&mut self, requester_id: usize, enabled: bool) -> Result<(), String> {
+        if requester_id != self.host_id {
+            return Err("Hanya host yang dapat mengubah aturan room.".into());
+        }
+        if !matches!(self.phase, TurnPhase::Lobby) {
+            return Err("Aturan hanya bisa diubah sebelum permainan dimulai.".into());
+        }
+        self.fast_start = enabled;
+        Ok(())
+    }
+
     /// Mengembalikan room yang sudah selesai ke lobby dengan pemain & aturan yang sama.
     pub fn reset_to_lobby(&mut self) -> Result<(), String> {
         if !matches!(self.phase, TurnPhase::Finished { .. }) {
@@ -549,12 +601,16 @@ impl GameState {
             .players
             .iter()
             .map(|old| Player {
+                token_id: old.token_id.clone(),
+                token_label: old.token_label.clone(),
+                color: old.color.clone(),
                 connected: old.connected,
                 ..Player::new(old.id, old.name.clone(), old.is_bot)
             })
             .collect();
         fresh.host_id = self.host_id;
         fresh.round_limit = self.round_limit;
+        fresh.fast_start = self.fast_start;
         fresh.card_config = self.card_config.clone();
         *self = fresh;
         Ok(())
@@ -575,15 +631,55 @@ impl GameState {
         self.current_turn = 0;
         self.turn_number = 1;
         self.round_number = 1;
+        let starter_summary = if self.fast_start {
+            let mut rng = rand::thread_rng();
+            let mut pool: Vec<usize> = self
+                .board
+                .iter()
+                .filter(|t| matches!(t.kind, TileKind::Property { .. }))
+                .map(|t| t.id)
+                .collect();
+            pool.shuffle(&mut rng);
+            let mut summary = Vec::with_capacity(self.players.len());
+            for pid in 0..self.players.len() {
+                self.players[pid].laps_completed = 1;
+                let Some(t1) = pool.pop() else { break };
+                let g1 = self.board[t1].color_group();
+                let t2 = pool
+                    .iter()
+                    .position(|&tid| self.board[tid].color_group() != g1)
+                    .map(|idx| pool.remove(idx));
+                self.tile_states[t1].owner = Some(pid);
+                let mut names = vec![self.board[t1].name.clone()];
+                if let Some(t2) = t2 {
+                    self.tile_states[t2].owner = Some(pid);
+                    names.push(self.board[t2].name.clone());
+                }
+                summary.push(format!("{} ({})", self.players[pid].name, names.join(", ")));
+            }
+            Some(summary.join("; "))
+        } else {
+            None
+        };
         self.record_worth();
         self.phase = TurnPhase::AwaitingRoll;
         let first_name = self.players[0].name.clone();
-        self.push_log(
-            "info",
-            format!(
-                "Permainan dimulai. Giliran pertama: {first_name}. Selesaikan 1 putaran (gajian di Mulai) untuk membuka izin membeli tanah."
-            ),
-        );
+        if let Some(summary) = starter_summary {
+            self.push_log(
+                "info",
+                format!(
+                    "Permainan dimulai (Mulai Cepat). Giliran pertama: {first_name}. Tiap pemain langsung mendapat 2 tanah acak dan boleh membeli tanah sejak putaran pertama."
+                ),
+            );
+            self.push_log("info", format!("Tanah awal: {summary}."));
+        } else {
+            self.push_log(
+                "info",
+                format!(
+                    "Permainan dimulai. Giliran pertama: {first_name}. Selesaikan 1 putaran (gajian di Mulai) untuk membuka izin membeli tanah."
+                ),
+            );
+        }
         Ok(())
     }
 
@@ -2878,6 +2974,53 @@ impl GameState {
         Ok(id)
     }
 
+    /// Mengirim tawar balik yang menggantikan tawaran lama secara atomik.
+    /// Jika validasi tawaran baru gagal, tawaran lama tetap berstatus `Pending`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn counter_trade(
+        &mut self,
+        replaces_trade_id: u64,
+        from_player: usize,
+        to_player: usize,
+        offer_cash: i64,
+        offer_tiles: Vec<usize>,
+        offer_jail_cards: u8,
+        request_cash: i64,
+        request_tiles: Vec<usize>,
+        request_jail_cards: u8,
+    ) -> Result<u64, String> {
+        let valid_old = self.trades.iter().any(|t| {
+            t.id == replaces_trade_id
+                && t.status == TradeStatus::Pending
+                && t.to_player == from_player
+                && t.from_player == to_player
+        });
+        if !valid_old {
+            return Err("Penawaran lama sudah tidak aktif.".into());
+        }
+        let new_id = self.propose_trade(
+            from_player,
+            to_player,
+            offer_cash,
+            offer_tiles,
+            offer_jail_cards,
+            request_cash,
+            request_tiles,
+            request_jail_cards,
+        )?;
+        if let Some(old) = self.trades.iter_mut().find(|t| t.id == replaces_trade_id) {
+            old.status = TradeStatus::Rejected;
+        }
+        let fname = self.players[from_player].name.clone();
+        let tname = self.players[to_player].name.clone();
+        if let Some(last) = self.logs.last_mut() {
+            last.text = format!(
+                "{fname} mengirim tawar balik #{new_id} kepada {tname} (menggantikan #{replaces_trade_id})."
+            );
+        }
+        Ok(new_id)
+    }
+
     fn prune_closed_trades(&mut self) {
         let closed = self
             .trades
@@ -3508,5 +3651,117 @@ mod tests {
         g.pass_auction(0).unwrap();
         assert_eq!(g.tile_states[9].owner, Some(1));
         assert_eq!(g.players[1].cash, STARTING_CASH - 1_700_000);
+    }
+
+    #[test]
+    fn players_can_pick_unique_tokens_and_keep_them_across_leave_and_rematch() {
+        let mut g = GameState::new_lobby("A".into(), 4);
+        g.add_player("B".into(), false).unwrap();
+        g.add_player("C".into(), false).unwrap();
+        assert_eq!(g.players[0].token_id, "king");
+        assert_eq!(g.players[1].token_id, "queen");
+        assert_eq!(g.players[2].token_id, "rook");
+
+        g.select_token(2, "pawn").unwrap();
+        assert_eq!(g.players[2].token_id, "pawn");
+        assert_eq!(g.players[2].color, "#db2777");
+        assert!(g.select_token(1, "pawn").is_err(), "bidak sudah dipakai");
+        assert!(g.select_token(1, "kucing").is_err(), "bidak tidak dikenal");
+
+        // B keluar -> ID C turun jadi 1, tapi bidaknya tetap Pion
+        g.remove_lobby_player(1).unwrap();
+        assert_eq!(g.players[1].id, 1);
+        assert_eq!(g.players[1].token_id, "pawn");
+        assert_eq!(g.players[1].color, "#db2777");
+
+        // Pemain baru dapat bidak kosong pertama (queen), bukan bentrok dengan pawn
+        let d = g.add_player("D".into(), false).unwrap();
+        assert_eq!(g.players[d].token_id, "queen");
+
+        // Main lagi mempertahankan bidak masing-masing
+        g.start_game(0).unwrap();
+        assert!(g.select_token(0, "rook").is_err(), "tidak boleh ganti saat main");
+        g.phase = TurnPhase::Finished {
+            winner_id: 0,
+            reason: FinishReason::LastStanding,
+        };
+        g.reset_to_lobby().unwrap();
+        assert_eq!(g.players[0].token_id, "king");
+        assert_eq!(g.players[1].token_id, "pawn");
+        assert_eq!(g.players[2].token_id, "queen");
+    }
+
+    #[test]
+    fn counter_trade_replaces_pending_offer_atomically() {
+        let mut g = setup_players(2);
+        g.tile_states[1].owner = Some(0);
+        g.tile_states[3].owner = Some(1);
+        let old_id = g
+            .propose_trade(0, 1, 500_000, vec![1], 0, 0, vec![3], 0)
+            .unwrap();
+
+        // Tawar balik tidak valid (uang melebihi kas) tidak boleh menutup tawaran lama
+        assert!(g
+            .counter_trade(old_id, 1, 0, STARTING_CASH + 1, vec![3], 0, 0, vec![1], 0)
+            .is_err());
+        assert_eq!(
+            g.trades.iter().find(|t| t.id == old_id).unwrap().status,
+            TradeStatus::Pending
+        );
+
+        // Salah sasaran ditolak
+        assert!(g
+            .counter_trade(old_id, 0, 1, 100_000, vec![1], 0, 0, vec![3], 0)
+            .is_err());
+
+        // Tawar balik sah menggantikan tawaran lama
+        let new_id = g
+            .counter_trade(old_id, 1, 0, 0, vec![3], 0, 900_000, vec![1], 0)
+            .unwrap();
+        assert_eq!(
+            g.trades.iter().find(|t| t.id == old_id).unwrap().status,
+            TradeStatus::Rejected
+        );
+        let fresh = g.trades.iter().find(|t| t.id == new_id).unwrap();
+        assert_eq!(fresh.status, TradeStatus::Pending);
+        assert_eq!(fresh.from_player, 1);
+        assert_eq!(fresh.to_player, 0);
+        assert_eq!(fresh.request_cash, 900_000);
+    }
+
+    #[test]
+    fn fast_start_deals_two_distinct_color_tiles_and_unlocks_first_lap() {
+        let mut g = GameState::new_lobby("A".into(), 6);
+        for name in ["B", "C", "D", "E", "F"] {
+            g.add_player(name.into(), false).unwrap();
+        }
+        assert!(g.set_fast_start(1, true).is_err(), "hanya host");
+        g.set_fast_start(0, true).unwrap();
+        g.start_game(0).unwrap();
+
+        for pid in 0..6 {
+            assert_eq!(g.players[pid].laps_completed, 1);
+            let owned: Vec<usize> = (0..BOARD_SIZE)
+                .filter(|&tid| g.tile_states[tid].owner == Some(pid))
+                .collect();
+            assert_eq!(owned.len(), 2, "tiap pemain dapat tepat 2 tanah");
+            assert!(g.board[owned[0]].color_group().is_some());
+            assert_ne!(
+                g.board[owned[0]].color_group(),
+                g.board[owned[1]].color_group(),
+                "tidak boleh langsung dapat 1 set warna"
+            );
+            assert!(g.net_worth(pid) > STARTING_CASH);
+        }
+        let total_owned = g.tile_states.iter().filter(|st| st.owner.is_some()).count();
+        assert_eq!(total_owned, 12);
+
+        // Mode Mulai Cepat ikut terbawa saat Main lagi
+        g.phase = TurnPhase::Finished {
+            winner_id: 0,
+            reason: FinishReason::LastStanding,
+        };
+        g.reset_to_lobby().unwrap();
+        assert!(g.fast_start);
     }
 }
