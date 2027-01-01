@@ -956,6 +956,74 @@
     return { col: 11, row: 1 + (id - 30), side: "side-right" };
   }
 
+  // ---------- Halaman depan ----------
+  function loadServerInfo() {
+    const first = !state.serverInfo;
+    fetch("/api/info")
+      .then((r) => r.json())
+      .then((info) => {
+        state.serverInfo = info;
+        renderServerInfo(info);
+        renderLiveRooms(info.rooms || [], info.hidden_rooms || 0);
+        // Alamat untuk teman di lobby baru diketahui setelah ini
+        if (first && state.game) renderAll();
+      })
+      .catch(() => {});
+  }
+
+  function renderServerInfo(info) {
+    const envBadge = $("envBadge");
+    if (envBadge) {
+      if (info.env_label) {
+        envBadge.textContent = info.env_label.toUpperCase();
+        envBadge.classList.remove("hidden");
+      } else {
+        envBadge.classList.add("hidden");
+      }
+    }
+    const mBanner = $("maintenanceBanner");
+    if (mBanner) {
+      mBanner.classList.toggle("hidden", !info.maintenance);
+      $("maintenanceText").textContent = info.maintenance_message || "";
+      $("btnCreateRoom").disabled = Boolean(info.maintenance);
+    }
+    const verParts = [];
+    if (info.version) verParts.push(`Versi ${esc(info.version)}`);
+    if (typeof info.online_players === "number") {
+      verParts.push(`${info.online_players} online`);
+    }
+    const adminLink = info.admin_enabled
+      ? `<a href="/admin" class="admin-link">Admin</a>`
+      : "";
+    $("lanHintBox").innerHTML = `
+      <div>Alamat untuk teman <strong>${esc(shareBaseUrl())}</strong></div>
+      <div class="server-meta-row">
+        <span>${verParts.join(" • ")}</span>
+        ${adminLink}
+      </div>`;
+  }
+
+  function renderLiveRooms(rooms, hidden) {
+    $("liveRooms").classList.toggle("hidden", !rooms.length);
+    const names = new Intl.ListFormat("id", { type: "conjunction" });
+    const minutes = (secs) => Math.max(1, Math.round(secs / 60));
+    const rows = rooms.map((r) => {
+      const where = r.in_lobby ? "Menunggu di lobby" : `Ronde ${r.round_number}`;
+      const status = !r.online_count
+        ? `ditinggal ${minutes(r.idle_secs)} menit`
+        : r.idle_secs < 120
+          ? `${r.online_count} online`
+          : `sepi ${minutes(r.idle_secs)} menit`;
+      return `
+        <li class="live-room${r.online_count && r.idle_secs < 120 ? " active" : ""}">
+          <strong>${esc(names.format(r.names))}</strong>
+          <span>${where}, ${status}</span>
+        </li>`;
+    });
+    if (hidden) rows.push(`<li class="live-room more"><span>dan ${hidden} room lain</span></li>`);
+    $("liveRoomsList").innerHTML = rows.join("");
+  }
+
   // ---------- Master Render ----------
   function renderAll() {
     const inRoom = Boolean(state.game);
@@ -965,7 +1033,9 @@
     app.classList.toggle("mode-setup", !isPlaying);
     app.classList.toggle("mode-playing", isPlaying);
 
+    const backToLanding = !inRoom && $("landingPanel").classList.contains("hidden");
     $("landingPanel").classList.toggle("hidden", inRoom);
+    if (backToLanding) loadServerInfo();
     $("lobbyPanel").classList.toggle("hidden", !inRoom || isPlaying);
     $("btnLeaveRoom").classList.toggle("hidden", !inRoom);
 
@@ -2508,42 +2578,7 @@
       })
       .catch(() => {});
 
-    fetch("/api/info")
-      .then((r) => r.json())
-      .then((info) => {
-        state.serverInfo = info;
-        const envBadge = $("envBadge");
-        if (envBadge) {
-          if (info.env_label) {
-            envBadge.textContent = info.env_label.toUpperCase();
-            envBadge.classList.remove("hidden");
-          } else {
-            envBadge.classList.add("hidden");
-          }
-        }
-        const mBanner = $("maintenanceBanner");
-        if (mBanner) {
-          mBanner.classList.toggle("hidden", !info.maintenance);
-          $("maintenanceText").textContent = info.maintenance_message || "";
-          $("btnCreateRoom").disabled = Boolean(info.maintenance);
-        }
-        const verParts = [];
-        if (info.version) verParts.push(`Versi ${esc(info.version)}`);
-        if (typeof info.online_players === "number") {
-          verParts.push(`${info.online_players} online`);
-        }
-        const adminLink = info.admin_enabled
-          ? `<a href="/admin" class="admin-link">Admin</a>`
-          : "";
-        $("lanHintBox").innerHTML = `
-          <div>Alamat untuk teman <strong>${esc(shareBaseUrl())}</strong></div>
-          <div class="server-meta-row">
-            <span>${verParts.join(" • ")}</span>
-            ${adminLink}
-          </div>`;
-        if (state.game) renderAll();
-      })
-      .catch(() => {});
+    loadServerInfo();
 
     const params = new URLSearchParams(location.search);
     const urlRoom = params.get("room");
@@ -2597,6 +2632,11 @@
       closeModal("startModal");
     });
     setInterval(renderTurnClock, 250);
+    const refreshLanding = () => {
+      if (!state.game && !document.hidden) loadServerInfo();
+    };
+    setInterval(refreshLanding, 20000);
+    document.addEventListener("visibilitychange", refreshLanding);
     $("btnCopyInviteLobby").addEventListener("click", copyInvite);
     $("hudRoomPill").addEventListener("click", copyInvite);
 

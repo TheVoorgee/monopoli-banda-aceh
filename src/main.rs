@@ -22,7 +22,7 @@ use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
 use crate::admin::{AdminAuth, AdminAuthError};
-use crate::room::{AdminRoomSummary, ClientMsg, Room, RoomManager, ServerMsg};
+use crate::room::{AdminRoomSummary, ClientMsg, Room, RoomGlimpse, RoomManager, ServerMsg};
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const ADMIN_HTML: &str = include_str!("../web/admin.html");
@@ -69,6 +69,8 @@ struct ServerInfo {
     /// Dibaca `deploy/monopoli-update` supaya update tidak memutus permainan
     active_rooms: usize,
     online_players: usize,
+    rooms: Vec<RoomGlimpse>,
+    hidden_rooms: usize,
     version: String,
     env_label: Option<String>,
     maintenance: bool,
@@ -304,6 +306,7 @@ async fn serve_info(State(st): State<AppState>) -> Json<ServerInfo> {
         .as_ref()
         .map(|ip| format!("http://{ip}:{}", st.port));
     let maintenance_message = st.manager.maintenance_status().await;
+    let (rooms, hidden_rooms) = st.manager.glimpses().await;
     Json(ServerInfo {
         name: "Monopoli Banda Aceh",
         port: st.port,
@@ -311,6 +314,8 @@ async fn serve_info(State(st): State<AppState>) -> Json<ServerInfo> {
         local_url: format!("http://localhost:{}", st.port),
         active_rooms: st.manager.active_rooms().await,
         online_players: st.manager.online_players().await,
+        rooms,
+        hidden_rooms,
         version: st.version.clone(),
         env_label: st.env_label.clone(),
         maintenance: maintenance_message.is_some(),
@@ -607,6 +612,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                         active_room = None;
                         continue;
                     };
+                    r.mark_played(Instant::now());
                     if let ClientMsg::React { text } = &action {
                         r.react(pid, text, Instant::now());
                         continue;
