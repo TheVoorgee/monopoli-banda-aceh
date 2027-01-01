@@ -1088,7 +1088,7 @@ body:has(.modal:not(.hidden)) .toast-area { top: 16px; left: 50%; }
   .activity-pill { height: 44px; padding-right: 56px; }
   .react-btn { right: 4px; width: 44px; height: 44px; justify-content: center; }
   .react-btn span { display: none; }
-  .activity-dock:has(.react-menu:not(.hidden)) { z-index: 6; }
+  .activity-dock:has(.react-menu:not(.hidden), .activity-expanded:not(.hidden)) { z-index: 6; }
 
   .mode-playing .property-drawer { position: fixed; inset: auto 8px 8px; margin: 0; width: auto; max-height: 76dvh; z-index: 30; }
   .mode-playing .toast-area { width: calc(100vw - 16px); max-width: none; }
