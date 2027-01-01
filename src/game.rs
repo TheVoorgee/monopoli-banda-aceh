@@ -2123,16 +2123,20 @@ impl GameState {
         let bidders = self.active_bidders_from(player_id);
         let tname = self.board[tile_id].name.clone();
         let price = self.board[tile_id].purchase_price().unwrap_or(0);
+        let starting_bid = price.max(MIN_AUCTION_INCREMENT);
         self.push_log(
             "info",
-            format!("{tname} tidak dibeli — WAJIB DILELANG! Penawaran mulai dari Rp 100k."),
+            format!(
+                "{tname} tidak dibeli — WAJIB DILELANG! Penawaran mulai dari {}.",
+                format_rp(starting_bid)
+            ),
         );
         self.phase = TurnPhase::Auction(AuctionState {
             tile_ids: vec![tile_id],
             label: tname,
             is_bankruptcy_package: false,
             original_value: price,
-            starting_bid: MIN_AUCTION_INCREMENT,
+            starting_bid,
             current_bid: 0,
             highest_bidder: None,
             bidders,
@@ -3425,5 +3429,37 @@ mod tests {
             g.propose_trade(0, 1, 1, vec![], 0, 0, vec![1], 0).unwrap();
         }
         assert!(g.trades.len() <= MAX_CLOSED_TRADES + MAX_PENDING_TRADES_PER_PLAYER + 1);
+    }
+
+    #[test]
+    fn normal_auction_starts_from_property_base_price() {
+        let mut g = setup_players(2);
+        // Lamnyong (tile 9) harga awalnya 1.200.000
+        g.phase = TurnPhase::AwaitingBuyDecision { tile_id: 9 };
+        g.start_auction(0).unwrap();
+        match &g.phase {
+            TurnPhase::Auction(a) => {
+                assert!(!a.is_bankruptcy_package);
+                assert_eq!(a.starting_bid, 1_200_000);
+                assert_eq!(a.min_next_bid(), 1_200_000);
+            }
+            _ => panic!("Harusnya masuk fase lelang"),
+        }
+        // Tawaran di bawah harga awal ditolak
+        assert!(g.place_bid(0, 1_100_000).is_err());
+        // Tawaran pas harga awal diterima, lalu minimal berikutnya +100k
+        g.place_bid(0, 1_200_000).unwrap();
+        match &g.phase {
+            TurnPhase::Auction(a) => {
+                assert_eq!(a.current_bid, 1_200_000);
+                assert_eq!(a.min_next_bid(), 1_300_000);
+            }
+            _ => panic!("Masih harus di fase lelang"),
+        }
+        // Naik +500k (1.700k) sah
+        g.place_bid(1, 1_700_000).unwrap();
+        g.pass_auction(0).unwrap();
+        assert_eq!(g.tile_states[9].owner, Some(1));
+        assert_eq!(g.players[1].cash, STARTING_CASH - 1_700_000);
     }
 }

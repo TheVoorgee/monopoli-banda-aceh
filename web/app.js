@@ -123,6 +123,8 @@
     hoppingPlayer: null,
     diceAnimating: false,
     tradeTargetId: null,
+    collapsedPropPlayers: new Set(),
+    auctionDraft: { key: "", valueK: 0 },
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1283,6 +1285,47 @@
       .join("");
   }
 
+  function tileColorDot(tile) {
+    if (tile.kind === "property") return GROUP_COLORS[tile.group] || "#888";
+    if (tile.kind === "transport") return "#9c9488";
+    if (tile.kind === "utility") return "#7fb0c9";
+    return "#888";
+  }
+
+  function renderPlayerPropertyList(g, p) {
+    const owned = g.board.filter((t) => g.tile_states[t.id].owner === p.id);
+    if (owned.length === 0) return "";
+    const isOpen = !state.collapsedPropPlayers.has(p.id);
+    const chips = isOpen
+      ? `<div class="prop-chip-list">${owned
+          .map((tile) => {
+            const st = g.tile_states[tile.id];
+            const meta = st.mortgaged
+              ? "Gadai"
+              : st.houses === 5
+                ? "Hotel"
+                : st.houses > 0
+                  ? `${st.houses}R`
+                  : "";
+            return `
+              <button type="button" class="prop-chip${st.mortgaged ? " pawned" : ""}" style="--c:${tileColorDot(tile)}" data-inspect-tile="${tile.id}" title="Lihat detail ${esc(tile.name)}">
+                <span class="prop-chip-dot"></span>
+                <span class="prop-chip-name">${esc(tile.name)}</span>
+                ${meta ? `<span class="prop-chip-meta">${meta}</span>` : ""}
+              </button>`;
+          })
+          .join("")}</div>`
+      : "";
+    return `
+      <div class="player-props-section">
+        <button type="button" class="prop-list-toggle" data-toggle-props="${p.id}" aria-expanded="${isOpen}">
+          <span>Properti (${owned.length})</span>
+          ${icon(isOpen ? "chevron-up" : "chevron-down", 15)}
+        </button>
+        ${chips}
+      </div>`;
+  }
+
   function playerBadges(p) {
     const list = [];
     if (p.bankrupt) return ["Bangkrut"];
@@ -1382,10 +1425,19 @@
               <div class="deed-tracker">${deedTracker(g, p)}</div>
               <div class="hud-p-actions">${buttons.join("")}</div>
             </div>
+            ${renderPlayerPropertyList(g, p)}
           </div>`;
       })
       .join("");
 
+    $("playersList").querySelectorAll("[data-toggle-props]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = Number(btn.dataset.toggleProps);
+        if (state.collapsedPropPlayers.has(pid)) state.collapsedPropPlayers.delete(pid);
+        else state.collapsedPropPlayers.add(pid);
+        renderGameplayHud();
+      });
+    });
     $("playersList").querySelectorAll("[data-inspect-tile]").forEach((el) => {
       el.addEventListener("click", () => openPropertyDrawer(Number(el.dataset.inspectTile)));
     });
@@ -1526,9 +1578,11 @@
     const right = $("actionDockRight");
     // Panel digambar ulang setiap ada update (misal chat masuk); jangan hapus tawaran yang sedang diketik
     const oldBid = $("bidInput");
-    const typedBid = oldBid && document.activeElement === oldBid ? oldBid.value : null;
+    const wasBidFocused = Boolean(oldBid && document.activeElement === oldBid);
+    const typedBid = wasBidFocused ? oldBid.value : null;
     left.innerHTML = "";
     right.innerHTML = "";
+    right.className = "action-dock-right";
     const say = (title, detail = "") => {
       left.innerHTML = `<div class="dock-title">${title}</div>${detail ? `<div class="dock-detail">${detail}</div>` : ""}`;
     };
@@ -1634,31 +1688,93 @@
         <div class="dock-title">${ph.is_bankruptcy_package ? "Lelang sitaan, diskon 70%" : "Lelang"}</div>
         <div class="dock-detail">${esc(names)}</div>
         <div class="dock-facts">
+          <div><span>Harga awal</span><strong>${formatRp(ph.starting_bid)}</strong></div>
           <div><span>Tertinggi</span><strong>${hasLeader ? formatRp(ph.current_bid) : "Belum ada"}</strong></div>
-          <div><span>${hasLeader ? "Penawar" : "Mulai dari"}</span><strong>${hasLeader ? esc(g.players[ph.highest_bidder].name) : formatRp(minBid)}</strong></div>
-          <div><span>Giliran menawar</span><strong>${activeId === state.playerId ? "Kamu" : esc(g.players[activeId]?.name || "-")}</strong></div>
+          ${hasLeader ? `<div><span>Penawar</span><strong>${esc(g.players[ph.highest_bidder].name)}</strong></div>` : ""}
+          <div><span>Giliran</span><strong>${activeId === state.playerId ? "Kamu" : esc(g.players[activeId]?.name || "-")}</strong></div>
         </div>`;
 
       if (activeId === state.playerId) {
+        right.className = "action-dock-right auction-controls";
+        const myCash = g.players[state.playerId].cash;
+        const myCashK = Math.floor(myCash / 1000);
         const minBidK = Math.max(100, Math.round(minBid / 1000));
+        const auctionKey = `${ph.tile_ids.join(",")}|${ph.current_bid}|${ph.highest_bidder ?? "none"}|${activeId}`;
+
+        if (state.auctionDraft.key !== auctionKey) {
+          state.auctionDraft = { key: auctionKey, valueK: minBidK };
+        }
+        const currentValK = typedBid !== null ? Number(typedBid) : Math.max(minBidK, state.auctionDraft.valueK);
+        const canAffordMin = myCash >= minBid;
+
+        const quickRow = document.createElement("div");
+        quickRow.className = "auction-quick-row";
+        [100, 500, 1000].forEach((deltaK) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "auction-quick-btn";
+          btn.dataset.bidDelta = String(deltaK);
+          btn.textContent = `+${formatKNumber(deltaK * 1000)}`;
+          btn.disabled = !canAffordMin || currentValK + deltaK > myCashK;
+          quickRow.appendChild(btn);
+        });
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "auction-quick-btn auction-reset-btn";
+        resetBtn.title = `Kembalikan ke tawaran minimal ${formatRp(minBid)}`;
+        resetBtn.setAttribute("aria-label", "Kembalikan ke tawaran minimal");
+        resetBtn.innerHTML = icon("rotate-ccw", 14);
+        resetBtn.disabled = !canAffordMin || currentValK <= minBidK;
+        quickRow.appendChild(resetBtn);
+        right.appendChild(quickRow);
+
+        const submitRow = document.createElement("div");
+        submitRow.className = "auction-submit-row";
         const wrap = document.createElement("div");
         wrap.className = "dock-bid-wrap";
-        wrap.innerHTML = `<input id="bidInput" type="number" min="${minBidK}" step="100" value="${minBidK}" aria-label="Tawaran dalam ribuan" /><span>k</span>`;
-        right.appendChild(wrap);
+        wrap.innerHTML = `<input id="bidInput" type="number" min="${minBidK}" max="${Math.max(minBidK, myCashK)}" step="100" value="${typedBid !== null ? esc(typedBid) : currentValK}" aria-label="Tawaran dalam ribuan" /><span>k</span>`;
+        submitRow.appendChild(wrap);
+        addDockBtn(submitRow, "Mundur", "btn-secondary", "", () => sendAction({ type: "pass_auction" }));
+        const bidBtn = document.createElement("button");
+        bidBtn.className = "btn-primary";
+        bidBtn.id = "btnSubmitBid";
+        submitRow.appendChild(bidBtn);
+        right.appendChild(submitRow);
+
         const inp = $("bidInput");
-        if (typedBid !== null) {
-          inp.value = typedBid;
-          inp.focus();
-        }
-        addDockBtn(right, "Mundur", "btn-secondary", "", () => sendAction({ type: "pass_auction" }));
-        addDockBtn(
-          right,
-          "Tawar",
-          "btn-primary",
-          "",
-          () => sendAction({ type: "place_bid", amount: Math.round(Number(inp.value) * 1000) }),
-          g.players[state.playerId].cash < minBid
-        );
+        const syncBidUi = () => {
+          const valK = Math.max(0, Math.round(Number(inp.value || 0)));
+          state.auctionDraft = { key: auctionKey, valueK: valK };
+          const amt = valK * 1000;
+          bidBtn.disabled = !canAffordMin || amt < minBid || amt > myCash;
+          bidBtn.innerHTML = `<span class="btn-label">Tawar ${formatRp(amt || minBid)}</span>`;
+          quickRow.querySelectorAll("[data-bid-delta]").forEach((qb) => {
+            const d = Number(qb.dataset.bidDelta);
+            qb.disabled = !canAffordMin || valK + d > myCashK;
+          });
+          resetBtn.disabled = !canAffordMin || valK <= minBidK;
+        };
+
+        quickRow.querySelectorAll("[data-bid-delta]").forEach((qb) => {
+          qb.addEventListener("click", () => {
+            const d = Number(qb.dataset.bidDelta);
+            const curK = Math.max(minBidK, Math.round(Number(inp.value || minBidK)));
+            const nextK = Math.min(myCashK, curK + d);
+            inp.value = String(nextK);
+            syncBidUi();
+          });
+        });
+        resetBtn.addEventListener("click", () => {
+          inp.value = String(minBidK);
+          syncBidUi();
+        });
+        inp.addEventListener("input", syncBidUi);
+        bidBtn.addEventListener("click", () => {
+          const amt = Math.round(Number(inp.value) * 1000);
+          sendAction({ type: "place_bid", amount: amt });
+        });
+        syncBidUi();
+        if (wasBidFocused) inp.focus();
       }
       return;
     }
@@ -2057,6 +2173,8 @@
     state.lastDiceSeq = 0;
     state.lastPlacedDiceSeq = -1;
     state.lastMoveSeq = 0;
+    state.collapsedPropPlayers.clear();
+    state.auctionDraft = { key: "", valueK: 0 };
     document.title = PAGE_TITLE;
   }
 
