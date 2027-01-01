@@ -41,6 +41,8 @@ docker run -d --restart unless-stopped -p 3000:3000 monopoli-banda-aceh
 
 Lalu buka `http://localhost:3000`. Port bisa diganti lewat variabel `PORT`.
 
+Untuk dipasang di VM atau homelab, termasuk spesifikasinya, lihat [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Main Bareng
 - **Satu Wi-Fi:** bagikan alamat LAN yang tampil di terminal (`http://<IP-LAN>:3000`) atau tekan **Salin Link** di lobby. Kalau teman tidak bisa membuka, izinkan port 3000 di firewall komputer host.
 - **Beda jaringan:** arahkan tunnel atau reverse proxy yang mendukung WebSocket ke port 3000, misalnya:
