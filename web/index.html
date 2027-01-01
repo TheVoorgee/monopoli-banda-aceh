@@ -52,7 +52,6 @@
               type="text"
               maxlength="20"
               placeholder="Tulis namamu..."
-              value="Teuku Rafi"
               autocomplete="off"
             />
           </div>
@@ -127,6 +126,19 @@
 
         <div id="lobbyPlayersList" class="dark-list"></div>
 
+        <div class="capacity-block">
+          <div class="capacity-header">
+            <span class="micro-label">⏱️ Lama main</span>
+            <span id="roundLimitLabel" class="gold-label">Sampai Bangkrut</span>
+          </div>
+          <div class="capacity-pills">
+            <button type="button" class="cap-pill" data-rounds="20" title="Selesai setelah 20 ronde, terkaya menang">Cepat</button>
+            <button type="button" class="cap-pill" data-rounds="35" title="Selesai setelah 35 ronde, terkaya menang">Sedang</button>
+            <button type="button" class="cap-pill" data-rounds="50" title="Selesai setelah 50 ronde, terkaya menang">Lama</button>
+            <button type="button" class="cap-pill active" data-rounds="0" title="Main sampai semua lawan bangkrut">∞</button>
+          </div>
+        </div>
+
         <div class="sabang-mini-note">
           <span class="sabang-dot">♟️</span>
           <div>
@@ -193,6 +205,7 @@
               <path d="M3 7.5 12 12l9-4.5M12 12v9"/>
             </svg>
           </button>
+          <button id="btnAutopilot" class="tool-icon-btn hidden" title="Otomatis: titip giliranmu ke bot selagi pergi sebentar" aria-label="Autopilot">🤖</button>
           <button id="btnSoundToggle" class="tool-icon-btn active" title="Suara Efek">
             <svg id="soundIconOn" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9">
               <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
@@ -450,6 +463,8 @@
           <li><strong>Kanan Atas — Sabang:</strong> Tiap mendarat wajib bayar tiket kapal <strong>1.000k</strong> ke Bank (masuk ke Pot Bonus).</li>
           <li><strong>Kartu Pemutihan &amp; Penghitaman:</strong> Pemutihan isinya berkah &amp; kartu simpan, Penghitaman isinya ujian hidup khas Aceh!</li>
           <li><strong>🦺 Tukang Parkir:</strong> Ada peluang <strong>4%</strong> tiba-tiba ditiup pluit di mana aja (bayar santai <strong>50k</strong>, gak bikin bangkrut).</li>
+          <li><strong>⏱️ Batas Ronde:</strong> Host bisa pilih 20 / 35 / 50 ronde di lobby. Ronde habis, pemain dengan <strong>kekayaan bersih</strong> (kas + properti + bangunan) terbanyak menang.</li>
+          <li><strong>🤖 Otomatis:</strong> Mau pergi sebentar? Titip giliranmu lewat tombol 🤖. Kalau koneksimu putus lebih dari 45 detik, giliranmu juga jalan otomatis sampai kamu balik.</li>
           <li><strong>Menang &amp; Bangkrut:</strong> Menang kalau semua lawan bangkrut. Aset yang bangkrut disita Bank lalu dilelang per baris <strong>diskon 70%</strong>!</li>
         </ul>
       </div>

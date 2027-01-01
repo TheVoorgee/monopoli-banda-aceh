@@ -1,18 +1,26 @@
 use crate::board::{ColorGroup, TileKind, BOARD_SIZE, JAIL_BAIL};
 use crate::cards::CardEffect;
-use crate::game::{GameState, TradeStatus, TurnPhase};
+use crate::game::{GameState, TradeOffer, TradeStatus, TurnPhase};
+
+/// Bot minta harga berlipat untuk properti yang melengkapi set warna lawan.
+const MONOPOLY_PREMIUM: i64 = 2;
 
 /// Menjalankan tepat 1 langkah keputusan Bot AI jika saat ini ada Bot yang perlu bertindak.
 pub fn step_bot(game: &mut GameState) -> bool {
-    if let Some((bot_id, trade_id, accept)) = evaluate_pending_bot_trade(game) {
-        return game.respond_trade(bot_id, trade_id, accept).is_ok();
+    if !game.assets_locked() {
+        if let Some((bot_id, trade_id, accept)) = evaluate_pending_bot_trade(game) {
+            // Tawaran bisa basi (aset/uang pengirim sudah berubah); tolak supaya tidak dievaluasi
+            // ulang selamanya dan menahan giliran bot.
+            return game.respond_trade(bot_id, trade_id, accept).is_ok()
+                || game.respond_trade(bot_id, trade_id, false).is_ok();
+        }
     }
 
     match &game.phase {
         TurnPhase::Lobby | TurnPhase::Finished { .. } => false,
         TurnPhase::AwaitingTaxDecision(t) => {
             let pid = t.player_id;
-            if !game.players[pid].is_bot {
+            if !game.players[pid].is_automated() {
                 return false;
             }
             // Bot selalu memakai Kartu Pemutihan Pajak jika pajak >= Rp 500.000 atau kas menipis
@@ -21,7 +29,7 @@ pub fn step_bot(game: &mut GameState) -> bool {
         }
         TurnPhase::AwaitingCardChoice(c) => {
             let pid = c.player_id;
-            if !game.players[pid].is_bot || c.valid_targets.is_empty() {
+            if !game.players[pid].is_automated() || c.valid_targets.is_empty() {
                 return false;
             }
             let target = pick_bot_card_target(game, pid, c.effect, &c.valid_targets);
@@ -31,7 +39,7 @@ pub fn step_bot(game: &mut GameState) -> bool {
             let Some(bidder_id) = a.active_bidder() else {
                 return false;
             };
-            if !game.players[bidder_id].is_bot {
+            if !game.players[bidder_id].is_automated() {
                 return false;
             }
             let next_bid = a.min_next_bid();
@@ -50,7 +58,7 @@ pub fn step_bot(game: &mut GameState) -> bool {
         }
         TurnPhase::DebtResolution(d) => {
             let debtor_id = d.debtor_id;
-            if !game.players[debtor_id].is_bot {
+            if !game.players[debtor_id].is_automated() {
                 return false;
             }
             let amount = d.amount;
@@ -67,7 +75,7 @@ pub fn step_bot(game: &mut GameState) -> bool {
         }
         TurnPhase::AwaitingRoll => {
             let pid = game.current_turn;
-            if !game.players[pid].is_bot {
+            if !game.players[pid].is_automated() {
                 return false;
             }
             if game.players[pid].in_jail {
@@ -84,7 +92,7 @@ pub fn step_bot(game: &mut GameState) -> bool {
         }
         TurnPhase::AwaitingBuyDecision { tile_id } => {
             let pid = game.current_turn;
-            if !game.players[pid].is_bot {
+            if !game.players[pid].is_automated() {
                 return false;
             }
             let tid = *tile_id;
@@ -97,7 +105,7 @@ pub fn step_bot(game: &mut GameState) -> bool {
         }
         TurnPhase::AwaitingEndTurn => {
             let pid = game.current_turn;
-            if !game.players[pid].is_bot {
+            if !game.players[pid].is_automated() {
                 return false;
             }
             if !game.players[pid].in_jail {
@@ -174,10 +182,15 @@ fn evaluate_pending_bot_trade(game: &GameState) -> Option<(usize, u64, bool)> {
         let mut outgoing_val = trade.request_cash + (trade.request_jail_cards as i64) * 500_000;
         for &tid in &trade.request_tiles {
             let base = game.board[tid].purchase_price().unwrap_or(0);
-            outgoing_val += if game.tile_states[tid].mortgaged {
+            let value = if game.tile_states[tid].mortgaged {
                 base / 2
             } else {
                 base
+            };
+            outgoing_val += if completes_group(game, trade, tid) {
+                value * MONOPOLY_PREMIUM
+            } else {
+                value
             };
         }
         let can_afford = game.players[bot_id].cash >= trade.request_cash + 1_000_000;
@@ -185,6 +198,17 @@ fn evaluate_pending_bot_trade(game: &GameState) -> Option<(usize, u64, bool)> {
         return Some((bot_id, trade.id, accept));
     }
     None
+}
+
+/// Apakah melepas `tile_id` membuat pengirim tawaran memiliki 1 set warna lengkap?
+fn completes_group(game: &GameState, trade: &TradeOffer, tile_id: usize) -> bool {
+    game.board[tile_id].color_group().is_some_and(|group| {
+        group.tiles().iter().all(|t| {
+            trade.request_tiles.contains(t)
+                || (game.tile_states[*t].owner == Some(trade.from_player)
+                    && !trade.offer_tiles.contains(t))
+        })
+    })
 }
 
 fn find_buildable_tile(game: &GameState, pid: usize) -> Option<usize> {
@@ -212,7 +236,12 @@ fn find_buildable_tile(game: &GameState, pid: usize) -> Option<usize> {
             .map(|&tid| game.tile_states[tid].houses)
             .min()
             .unwrap_or(5);
-        if min_h >= 5 {
+        let bank_has_stock = match min_h {
+            0..=3 => game.houses_remaining > 0,
+            4 => game.hotels_remaining > 0,
+            _ => false,
+        };
+        if !bank_has_stock {
             continue;
         }
         for &tid in g.tiles() {
@@ -266,4 +295,111 @@ fn find_mortgageable_tile(game: &GameState, pid: usize) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::MAX_HOUSES_BANK;
+
+    fn bots(count: usize, round_limit: Option<u32>) -> GameState {
+        let mut g = GameState::new_lobby("Bot1".into(), count);
+        g.players[0].is_bot = true;
+        for i in 2..=count {
+            g.add_player(format!("Bot{i}"), true).unwrap();
+        }
+        g.round_limit = round_limit;
+        g.start_game(0).unwrap();
+        g
+    }
+
+    /// Simulasi banyak game penuh: bot tidak boleh macet, kas tidak boleh minus,
+    /// dan stok bangunan harus selalu cocok dengan isi papan.
+    #[test]
+    fn simulated_games_never_stall_and_keep_invariants() {
+        const ROUNDS: u32 = 120;
+        for game_no in 0..60 {
+            let players = 2 + game_no % 5;
+            let mut g = bots(players, Some(ROUNDS));
+            let mut steps = 0;
+            while !matches!(g.phase, TurnPhase::Finished { .. }) {
+                assert!(
+                    step_bot(&mut g),
+                    "bot macet di ronde {} fase {:?}",
+                    g.round_number,
+                    g.phase
+                );
+                assert!(g.players.iter().all(|p| p.cash >= 0), "kas minus: {:?}", g.phase);
+                let houses: u32 = g
+                    .tile_states
+                    .iter()
+                    .map(|t| u32::from(t.houses % 5))
+                    .sum();
+                assert_eq!(
+                    u32::from(g.houses_remaining),
+                    u32::from(MAX_HOUSES_BANK).saturating_sub(houses)
+                );
+                steps += 1;
+                assert!(steps < 200_000, "game tidak pernah selesai");
+            }
+            assert!(g.round_number <= ROUNDS);
+        }
+    }
+
+    #[test]
+    fn bot_keeps_playing_when_the_bank_runs_out_of_hotels() {
+        let mut g = bots(2, None);
+        for &t in ColorGroup::Orange.tiles() {
+            g.tile_states[t].owner = Some(0);
+            g.tile_states[t].houses = 4;
+        }
+        g.hotels_remaining = 0;
+        g.players[0].cash = 100_000_000;
+        g.phase = TurnPhase::AwaitingEndTurn;
+        assert!(step_bot(&mut g));
+        assert_eq!(g.current_turn, 1);
+    }
+
+    #[test]
+    fn bot_rejects_a_trade_that_became_invalid() {
+        let mut g = bots(2, None);
+        g.players[0].is_bot = false;
+        g.propose_trade(0, 1, 5_000_000, vec![], 0, 1_000_000, vec![], 0)
+            .unwrap();
+        g.players[0].cash = 0;
+        assert!(step_bot(&mut g));
+        assert_eq!(g.trades[0].status, TradeStatus::Rejected);
+    }
+
+    #[test]
+    fn autopilot_plays_turns_but_never_answers_trades() {
+        let mut g = bots(2, None);
+        for p in &mut g.players {
+            p.is_bot = false;
+        }
+        g.players[1].autopilot = true;
+        g.tile_states[1].owner = Some(1);
+        g.propose_trade(0, 1, 9_000_000, vec![], 0, 0, vec![1], 0)
+            .unwrap();
+        assert!(!step_bot(&mut g), "giliran manusia yang aktif tidak disentuh");
+        g.current_turn = 1;
+        assert!(step_bot(&mut g));
+        assert_eq!(g.trades[0].status, TradeStatus::Pending);
+        assert!(g.last_dice.is_some());
+    }
+
+    #[test]
+    fn bot_charges_a_premium_for_completing_a_color_group() {
+        let offer = |cash: i64| {
+            let mut g = bots(2, None);
+            g.players[0].is_bot = false;
+            g.tile_states[37].owner = Some(0);
+            g.tile_states[39].owner = Some(1);
+            g.propose_trade(0, 1, cash, vec![], 0, 0, vec![39], 0).unwrap();
+            step_bot(&mut g);
+            g.trades[0].status.clone()
+        };
+        assert_eq!(offer(4_000_000), TradeStatus::Rejected);
+        assert_eq!(offer(8_000_000), TradeStatus::Accepted);
+    }
 }
