@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1b1512" />
+  <title>Admin — Monopoli Banda Aceh</title>
+  <link rel="preload" href="/fonts/nunito.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="admin-body">
+  <div id="toastArea" class="toast-area" role="status"></div>
+
+  <div class="admin-shell">
+    <header class="admin-topbar">
+      <div class="admin-brand">
+        <a href="/" class="admin-back" title="Kembali ke permainan">
+          <i data-icon="chevron-left" data-size="18"></i>
+        </a>
+        <div>
+          <div class="admin-title-row">
+            <h1>Panel Admin</h1>
+            <span id="adminEnvBadge" class="env-badge hidden"></span>
+          </div>
+          <p class="muted-xs" id="adminVersionLine">Monopoli Banda Aceh</p>
+        </div>
+      </div>
+      <div class="admin-top-actions">
+        <a href="/" class="btn-quiet btn-sm">Buka Game</a>
+        <button id="btnAdminRefresh" type="button" class="btn-secondary btn-sm hidden">
+          <i data-icon="rotate-ccw" data-size="16"></i> Segarkan
+        </button>
+        <button id="btnAdminLogout" type="button" class="btn-quiet btn-sm hidden">
+          <i data-icon="log-out" data-size="16"></i> Keluar
+        </button>
+      </div>
+    </header>
+
+    <!-- Status mode admin belum diaktifkan -->
+    <section id="adminDisabledCard" class="admin-card admin-center-card hidden">
+      <div class="admin-card-head">
+        <i data-icon="lock" data-size="20"></i>
+        <h2>Mode admin belum aktif</h2>
+      </div>
+      <p class="muted-xs">
+        Tambahkan environment variable <code>ADMIN_PASSWORD</code> di server (misalnya di
+        <code>/etc/default/monopoli</code>) lalu jalankan ulang kontainer untuk menyalakan halaman ini.
+      </p>
+      <div class="btn-row">
+        <a href="/" class="btn-primary btn-sm">Kembali ke permainan</a>
+      </div>
+    </section>
+
+    <!-- Form login admin -->
+    <section id="adminLoginCard" class="admin-card admin-center-card hidden">
+      <div class="admin-card-head">
+        <i data-icon="shield" data-size="20"></i>
+        <h2>Masuk sebagai Admin</h2>
+      </div>
+      <p class="muted-xs">Pantau room aktif, keluarkan pemain nyangkut, atau siapkan server untuk update.</p>
+      <form id="adminLoginForm" class="admin-form">
+        <div class="field">
+          <label for="adminPasswordInput" class="field-label">Password admin</label>
+          <input id="adminPasswordInput" type="password" autocomplete="current-password" placeholder="Masukkan password admin" required />
+        </div>
+        <button id="btnAdminLogin" type="submit" class="btn-primary btn-lg">Masuk</button>
+      </form>
+    </section>
+
+    <!-- Dashboard utama admin -->
+    <main id="adminDashboard" class="admin-dashboard hidden">
+      <section class="admin-stats">
+        <div class="admin-stat-card">
+          <span class="field-label">Room menahan update</span>
+          <strong id="statActiveRooms">0</strong>
+          <span id="statUpdateHint" class="muted-xs">Siap update otomatis</span>
+        </div>
+        <div class="admin-stat-card">
+          <span class="field-label">Pemain online</span>
+          <strong id="statOnlinePlayers">0</strong>
+          <span id="statTotalRooms" class="muted-xs">0 total room</span>
+        </div>
+        <div class="admin-stat-card">
+          <span class="field-label">Versi server</span>
+          <strong id="statVersion">-</strong>
+          <span id="statUptime" class="muted-xs">Aktif 0 dtk</span>
+        </div>
+        <div class="admin-stat-card">
+          <span class="field-label">Mode maintenance</span>
+          <strong id="statMaintenance">Mati</strong>
+          <span id="statMaintenanceSub" class="muted-xs">Room baru dibuka</span>
+        </div>
+      </section>
+
+      <section class="admin-controls-grid">
+        <div class="admin-card">
+          <div class="admin-card-head">
+            <i data-icon="triangle-alert" data-size="18"></i>
+            <h2>Persiapan Update &amp; Maintenance</h2>
+          </div>
+          <p class="muted-xs">
+            Tahan pembuatan room baru sementara agar pemain yang sedang main selesai dengan tenang lalu auto-update langsung berjalan.
+          </p>
+          <div class="admin-inline-form">
+            <input id="maintenanceMsgInput" type="text" maxlength="160" placeholder="Pesan untuk pemain (opsional)" />
+            <button id="btnToggleMaintenance" type="button" class="btn-secondary">Nyalakan Maintenance</button>
+          </div>
+          <div class="admin-quick-bar">
+            <button id="btnCleanupIdle" type="button" class="btn-secondary btn-sm">
+              <i data-icon="rotate-ccw" data-size="15"></i> Bersihkan room kosong &amp; selesai
+            </button>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <div class="admin-card-head">
+            <i data-icon="message-circle" data-size="18"></i>
+            <h2>Pengumuman ke Semua Room</h2>
+          </div>
+          <p class="muted-xs">
+            Pesan akan tampil di kolom obrolan dan riwayat seluruh room yang sedang berjalan.
+          </p>
+          <form id="broadcastForm" class="admin-inline-form">
+            <input id="broadcastInput" type="text" maxlength="180" placeholder="Contoh: Server mau update 5 menit lagi ya!" required />
+            <button type="submit" class="btn-primary">
+              <i data-icon="send" data-size="16"></i> Kirim
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <section class="admin-card">
+        <div class="section-row">
+          <div class="admin-card-head">
+            <i data-icon="users" data-size="18"></i>
+            <h2>Daftar Room</h2>
+          </div>
+          <span id="adminLastSync" class="muted-xs">Auto-refresh tiap 5 detik</span>
+        </div>
+        <div id="adminRoomsList" class="admin-rooms-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/icons.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>

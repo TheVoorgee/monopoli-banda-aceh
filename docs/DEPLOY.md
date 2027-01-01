@@ -57,7 +57,7 @@ Alamatnya hilang saat perintah dihentikan. Untuk alamat tetap, pakai dashboard s
 ## Perbarui otomatis dari GitHub
 Setiap merge ke `main` yang lolos CI diterbitkan ke `ghcr.io/thevoorgee/monopoli-banda-aceh`. VM mengecek setiap 5 menit dan memasangnya sendiri:
 
-- Update ditunda selama masih ada room yang belum selesai. Room yang ditinggal semua pemain baru dihapus setelah 60 menit.
+- Update ditunda selama masih ada room yang belum selesai. Lobby yang ditinggal kosong otomatis dihapus setelah 3 menit, sedangkan room yang sedang bermain dihapus setelah 60 menit.
 - Kalau versi baru gagal menyala, versi sebelumnya dijalankan lagi.
 
 Pasang sekali di VM, dari folder repo:
@@ -79,6 +79,31 @@ sudo systemctl daemon-reload && sudo systemctl enable --now monopoli-update.time
 Package di GHCR harus publik supaya VM tidak perlu token. Pemilik repo mengaturnya sekali di **Package settings → Change visibility**.
 
 Perubahan pada file di folder `deploy/` tidak ikut terpasang otomatis, jadi ulangi dua perintah `install` di atas.
+
+## Mode Admin (`/admin`)
+Untuk memantau siapa yang sedang main, mengeluarkan pemain, menutup room nyangkut, mengirim pengumuman, atau menyalakan mode maintenance sebelum update, buat file `/etc/default/monopoli` di VM:
+
+```bash
+sudo tee /etc/default/monopoli >/dev/null <<'EOF'
+ADMIN_PASSWORD=ganti-dengan-password-kuat
+EOF
+sudo chmod 600 /etc/default/monopoli
+sudo monopoli-update --force
+```
+
+Setelah itu buka `https://<alamat-server>/admin` dan masuk dengan password tersebut. Jika `ADMIN_PASSWORD` tidak diset, seluruh API admin otomatis nonaktif (`503`).
+
+## Server Preview Terpisah (port 3001)
+Supaya bisa langsung melihat versi terbaru meskipun server utama (port `3000`) sedang dipakai main, jalankan kontainer kedua khusus preview yang selalu langsung update (`FORCE_UPDATE=1`) dan tampil dengan badge **PREVIEW**:
+
+```bash
+sudo install -m 644 deploy/monopoli-preview.service deploy/monopoli-preview.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now monopoli-preview.timer
+sudo systemctl start monopoli-preview.service
+```
+
+Opsional: buat `/etc/default/monopoli-preview` dengan `ADMIN_PASSWORD=...` jika ingin panel `/admin` juga aktif di server preview. Lalu ekspos port `3001` di NetBird dengan subdomain terpisah (misalnya `monopoli-preview`).
 
 ## Perbarui manual
 Kirim image baru seperti di bagian Pasang, lalu di VM:
